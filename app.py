@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import hmac
 import os
+import shutil
 import subprocess
 import time
 from importlib import import_module
@@ -189,6 +190,49 @@ def teardown_request(_exception=None):
 # GitHub Webhook Endpoint
 # ============================================================================
 
+_RUNTIME_TRACKED_PATHS = ("data", "excel")
+_RUNTIME_DATA_SUFFIXES = (".json", ".xlsx")
+_RUNTIME_BACKUP_DIRNAME = ".runtime_backup"
+
+
+def _tracked_runtime_files(repo_path):
+    """Runtime soubory (data/*.json, excel/*.xlsx) sledované v aktuálním HEAD."""
+    result = subprocess.run(
+        ["git", "-C", repo_path, "ls-files", "--", *_RUNTIME_TRACKED_PATHS],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return [f for f in result.stdout.split() if f.endswith(_RUNTIME_DATA_SUFFIXES)]
+
+
+def _backup_runtime_data(repo_path, files):
+    """Zálohuje runtime soubory do .runtime_backup; vrátí seznam zazálohovaných cest."""
+    backup_dir = os.path.join(repo_path, _RUNTIME_BACKUP_DIRNAME)
+    saved = []
+    for rel in files:
+        src = os.path.join(repo_path, rel)
+        if not os.path.isfile(src):
+            continue
+        dst = os.path.join(backup_dir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+        saved.append(rel)
+    return saved
+
+
+def _restore_runtime_data(repo_path, saved):
+    """Obnoví zazálohovaná runtime data nad pracovní adresář (po git reset)."""
+    backup_dir = os.path.join(repo_path, _RUNTIME_BACKUP_DIRNAME)
+    for rel in saved:
+        src = os.path.join(backup_dir, rel)
+        dst = os.path.join(repo_path, rel)
+        if os.path.isfile(src):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+
+
 @app.route("/webhook/github", methods=["POST"])
 def github_webhook():
     """
@@ -226,6 +270,12 @@ def github_webhook():
 
         logger.info(f"Starting deployment from {repo_path}")
 
+        # 0. Záloha runtime dat (seznamy zaměstnanců, nastavení, hodiny) –
+        #    git reset --hard by je jinak přepsal verzí z repozitáře.
+        tracked_runtime = _tracked_runtime_files(repo_path)
+        saved_runtime = _backup_runtime_data(repo_path, tracked_runtime)
+        logger.info(f"Runtime data backed up: {saved_runtime}")
+
         # 1. Fetch z GitHub
         logger.info("Running: git fetch origin main")
         fetch_result = subprocess.run(
@@ -248,7 +298,11 @@ def github_webhook():
         )
         logger.info(f"Reset result: {reset_result.stdout}")
 
-        # 3. Reload WSGI aplikace (pro PythonAnywhere)
+        # 3. Obnova runtime dat nad verzi z repozitáře
+        _restore_runtime_data(repo_path, saved_runtime)
+        logger.info("Runtime data restored after reset")
+
+        # 4. Reload WSGI aplikace (pro PythonAnywhere)
         logger.info("Reloading WSGI application")
         subprocess.run(
             ["touch", "/var/www/Cowley_pythonanywhere_com_wsgi.py"],

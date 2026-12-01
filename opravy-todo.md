@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-01 (všech 16 bodů hotovo: P1 + P2 + P3; 115 testů passed, flake8 čistý)
+Poslední aktualizace: 2026-12-01 (body 1–16 hotovo; nově bod 17 – runtime data při webhook deployi)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -235,3 +235,16 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
     Závislosti: žádné
 
     Poznámka po dokončení: README.md – odkaz na AUTORITATIVNI_SABLONA_HODINY_CAP.md změněn na relativní cestu.
+17. [x] Webhook deploy nesmí přepsat runtime data verzí z repozitáře (P1, typ: chyba logiky)
+
+    Soubor/funkce: app.py (`github_webhook` – `git fetch` + `git reset --hard origin/main`)
+
+    Popis problému: Uživatel hlásil, že po každém pushi se v aplikaci vrátí stará verze seznamu zaměstnanců a vybraných zaměstnanců. Příčina: `main` v repozitáři (před sloučením PR #17) stále sleduje `data/employee_config.json`, `data/settings.json`, `data/turnusy.json` i runtime Excel soubory a webhook provede `git reset --hard origin/main`, který pracovní adresář serveru přepíše verzí z gitu – ruční úpravy na webu se tak každým deploiem ztratí. Navíc i po sloučení PR #17 (odstranění sledování) by první reset --hard nesledované soubory z pracovního adresáře smazal.
+
+    Navržené řešení: Webhook před resetem zazálohuje runtime soubory sledované v HEAD (`git ls-files -- data excel`, přípony .json/.xlsx) do `.runtime_backup/` a po resetu je obnoví nad pracovní adresář. Po sloučení PR #17 soubory zůstanou nesledované (ignorované .gitignorem) a další resety se jich už nedotknou.
+
+    Ověření: Nové testy `test_webhook_deploy.py` (5 testů: výběr sledovaných runtime souborů, zachování obsahu po smazání a obnově, přeskočení neexistujících souborů, restore bez zálohy, `.runtime_backup/` ignorován gitem). `python -m pytest -q` = 120 passed; `python -m flake8` čistý. Produkční ověření: push do main → obsah `data/*.json` a `excel/*.xlsx` na serveru zůstane beze změny.
+
+    Závislosti: 2, 3
+
+    Poznámka po dokončení: app.py – nové `_tracked_runtime_files`, `_backup_runtime_data`, `_restore_runtime_data`; `github_webhook` před fetch zálohuje a po resetu obnoví runtime data. `.gitignore` doplněn o `.runtime_backup/`. Finální vyřešení pro produkci vyžaduje sloučení PR #17 do main (odstranění runtime dat ze sledování).

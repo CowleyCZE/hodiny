@@ -55,6 +55,9 @@ logs/
 *.log.*
 backups/
 
+# Záloha runtime dat z webhook deploye
+.runtime_backup/
+
 # Data soubory (runtime data aplikace, obsahují citlivé údaje)
 # Zapisované soubory (settings.json, employee_config.json, turnusy.json)
 # se neukládají do gitu – vytváří je aplikace za běhu.

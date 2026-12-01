@@ -4,6 +4,8 @@ import datetime as dt
 import json
 import re
 import shutil
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 from config import Config
@@ -84,15 +86,19 @@ def load_turnus_data(filepath=None):
 
 
 def save_turnus_data(data, filepath=None):
-    """Uloží normalizovaná data turnusů do JSON souboru."""
+    """Uloží normalizovaná data turnusů do JSON souboru (atomicky, proti torn read)."""
     path = _get_turnus_file_path(filepath)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4, ensure_ascii=False)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+            json.dump(data, tmp, indent=4, ensure_ascii=False)
+            tmp_path = Path(tmp.name)
+        tmp_path.replace(path)
         return True
-    except (IOError, TypeError) as exc:
+    except (IOError, TypeError, OSError) as exc:
         logger.error("Chyba při ukládání %s: %s", path, exc, exc_info=True)
+        with suppress(UnboundLocalError):
+            tmp_path.unlink(missing_ok=True)
         return False
 
 
@@ -260,7 +266,10 @@ def close_turnus(turnus_id=None, end_date=None, filepath=None, excel_path=None, 
             archive_filename = f"Turnus_{safe_name}_{target['start_date']}_{end_date}.xlsx"
             archive_full_path = target_backup_dir / archive_filename
             shutil.copy2(source_excel, archive_full_path)
-            archive_rel_path = str(archive_full_path.relative_to(Config.BASE_DIR)) if archive_full_path.is_relative_to(Config.BASE_DIR) else str(archive_full_path)
+            if archive_full_path.is_relative_to(Config.BASE_DIR):
+                archive_rel_path = str(archive_full_path.relative_to(Config.BASE_DIR))
+            else:
+                archive_rel_path = str(archive_full_path)
             logger.info("Vytvořena archivní kopie turnusu: %s", archive_full_path)
         except Exception as exc:
             logger.warning("Nepodařilo se vytvořit archivní kopii Excelu: %s", exc)

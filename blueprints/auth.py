@@ -1,11 +1,21 @@
 """Webové routy autentizace a správy uživatelů."""
 
+from urllib.parse import urlsplit
+
 from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
 from services.auth_service import login_user, logout_user, role_required
 
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
+
+
+def _is_safe_redirect_url(target):
+    """Povolí jen relativní cesty uvnitř aplikace (ochrana proti open redirectu)."""
+    if not target:
+        return False
+    parts = urlsplit(target)
+    return parts.scheme == "" and parts.netloc == "" and target.startswith("/") and not target.startswith("//")
 
 
 @auth_bp.route("/setup", methods=["GET", "POST"])
@@ -28,7 +38,10 @@ def login():
         user = g.database.authenticate(request.form.get("username", ""), request.form.get("password", ""))
         if user:
             login_user(user)
-            return redirect(request.args.get("next") or url_for("main.index"))
+            next_url = request.args.get("next") or ""
+            if not _is_safe_redirect_url(next_url):
+                next_url = url_for("main.index")
+            return redirect(next_url)
         flash("Neplatné přihlašovací údaje.", "error")
     return render_template("login.html")
 

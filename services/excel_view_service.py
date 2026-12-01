@@ -109,7 +109,9 @@ def get_excel_editor_context(active_filename, requested_file=None, active_sheet_
                 break
             row_data = []
             for col_idx, cell_value in enumerate(row, 1):
-                row_data.append({"value": str(cell_value) if cell_value is not None else "", "row": row_idx, "col": col_idx})
+                row_data.append(
+                    {"value": str(cell_value) if cell_value is not None else "", "row": row_idx, "col": col_idx}
+                )
             data_with_coords.append(row_data)
     finally:
         workbook.close()

@@ -75,9 +75,15 @@ def get_record_by_id(audit_path: Path, section: str, record_id: str) -> dict | N
 def label_for_record(section: str, record: dict) -> str:
     """Vytvoří čitelný popisek záznamu pro zobrazení v selectu."""
     if section == "zaloha":
-        return f"{record.get('date', '')} | {record.get('employee_name', '')} | {record.get('amount', '')} {record.get('currency', '')} | {record.get('option', '')}"
+        return (
+            f"{record.get('date', '')} | {record.get('employee_name', '')} | "
+            f"{record.get('amount', '')} {record.get('currency', '')} | {record.get('option', '')}"
+        )
     if section == "vydaj":
-        return f"{record.get('date', '')} | {record.get('category', '')} | {record.get('amount', '')} {record.get('currency', '')}"
+        return (
+            f"{record.get('date', '')} | {record.get('category', '')} | "
+            f"{record.get('amount', '')} {record.get('currency', '')}"
+        )
     if section == "prijem":
         source = record.get('source', '')
         colleague = record.get('colleague', '')

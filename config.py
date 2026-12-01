@@ -9,9 +9,14 @@ from pathlib import Path
 from openpyxl import Workbook
 
 
+_ENV_SECRET_KEY = os.environ.get("SECRET_KEY")
+
+
 class Config:
     IS_PYTHONANYWHERE = "PYTHONANYWHERE_SITE" in os.environ
-    SECRET_KEY = os.environ.get("SECRET_KEY", secrets.token_hex(32))
+    SECRET_KEY = _ENV_SECRET_KEY or secrets.token_hex(32)
+    # True, pokud klíč trvale pochází z prostředí (jinak je náhodný per process).
+    SECRET_KEY_IS_PERSISTENT = _ENV_SECRET_KEY is not None
 
     BASE_DIR = Path(
         os.path.expanduser("~/hodiny") if IS_PYTHONANYWHERE else os.environ.get("HODINY_BASE_DIR", ".")

@@ -48,7 +48,7 @@ def turnus_client(tmp_path, monkeypatch):
     workbook = Workbook()
     weekly_sheet = workbook.active
     weekly_sheet.title = Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME
-    advances_sheet = workbook.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
+    workbook.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
     workbook.save(template_path)
 
     # Turnus file with an active turnus starting 2026-11-10

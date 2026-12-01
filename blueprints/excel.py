@@ -71,6 +71,7 @@ def upload_file():
 
         file_bytes = read_and_validate_excel(file)
         save_uploaded_file(filename, file_bytes)
+        g.excel_manager.invalidate_workbook(filename)
         g.excel_manager.set_category(filename, category)
         invalidate_excel_status_cache()
         flash(f"Soubor '{filename}' byl úspěšně nahrán.", "success")
@@ -92,6 +93,7 @@ def upload_confirm():
 
     try:
         confirm_overwrite(temp_filename, filename)
+        g.excel_manager.invalidate_workbook(filename)
         invalidate_excel_status_cache()
         flash(f"Soubor '{filename}' byl úspěšně přepsán.", "success")
         logger.info("Přepsán soubor: %s", filename)

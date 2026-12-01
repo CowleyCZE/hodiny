@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 from config import Config
 from services.excel_config_service import get_configured_cells
+from services.file_locks import EXCEL_FILES_LOCK
 
 try:
     from utils.logger import setup_logger
@@ -26,11 +27,16 @@ except ImportError:
 class ZalohyManager:
     """Spravuje a aktualizuje list 'Zálohy' v hlavním Excel souboru."""
 
-    def __init__(self, base_path):
-        """base_path: adresář s hlavním souborem Hodiny_Cap.xlsx."""
+    def __init__(self, base_path, excel_manager=None):
+        """base_path: adresář s hlavním souborem Hodiny_Cap.xlsx.
+
+        excel_manager: pokud je předán, zápisy do hlavního souboru jdou přes
+        sdílenou workbook cache ExcelManageru (jedna.cache = žádné ztracené zápisy).
+        """
         self.base_path = Path(base_path)
         self.active_filename = Config.EXCEL_TEMPLATE_NAME
         self.active_file_path = self.base_path / self.active_filename
+        self.excel_manager = excel_manager
         self.zalohy_sheet_name = Config.EXCEL_ADVANCES_SHEET_NAME
         self.employee_start_row = Config.EXCEL_EMPLOYEE_START_ROW
         self.valid_currencies = ["EUR", "CZK"]
@@ -141,19 +147,28 @@ class ZalohyManager:
         try:
             self._validate_inputs(employee_name, amount, currency, date)
             old_amount = float(old_record["amount"]) if old_record and "amount" in old_record else None
-            
+
             # 1. Zápis do hlavního souboru (Hodiny_Cap.xlsx)
-            workbook = self._get_active_workbook(read_only=False)
-            self._write_advance_to_sheet(workbook, employee_name, amount, currency, option, date, old_amount=old_amount)
-            self._save_workbook(workbook)
-            workbook.close()
-            workbook = None
+            if self.excel_manager is not None:
+                with EXCEL_FILES_LOCK, self.excel_manager.workbook(self.active_filename) as cached_workbook:
+                    self._write_advance_to_sheet(
+                        cached_workbook, employee_name, amount, currency, option, date, old_amount=old_amount
+                    )
+            else:
+                with EXCEL_FILES_LOCK:
+                    workbook = self._get_active_workbook(read_only=False)
+                    self._write_advance_to_sheet(
+                        workbook, employee_name, amount, currency, option, date, old_amount=old_amount
+                    )
+                    self._save_workbook(workbook)
+                    workbook.close()
+                    workbook = None
 
             # 2. Zápis do týdenního souboru (Hodiny_Cap_Tyden_{week_number}.xlsx nebo Hodiny_Cap_Tyden_ČT.xlsx)
             try:
                 date_obj = datetime.strptime(date, "%Y-%m-%d")
                 week_number = date_obj.isocalendar().week
-                
+
                 possible_weekly_files = [
                     self.base_path / f"Hodiny_Cap_Tyden_{week_number}.xlsx",
                     self.base_path / f"Hodiny_Cap_Tyden{week_number}.xlsx",
@@ -162,11 +177,21 @@ class ZalohyManager:
                 for w_file in possible_weekly_files:
                     if w_file.exists():
                         try:
-                            wb_w = load_workbook(filename=w_file, read_only=False)
-                            if self._write_advance_to_sheet(wb_w, employee_name, amount, currency, option, date, old_amount=old_amount):
-                                wb_w.save(w_file)
-                                logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
-                            wb_w.close()
+                            if self.excel_manager is not None:
+                                with EXCEL_FILES_LOCK, self.excel_manager.workbook(w_file.name) as wb_w:
+                                    if self._write_advance_to_sheet(
+                                        wb_w, employee_name, amount, currency, option, date, old_amount=old_amount
+                                    ):
+                                        logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
+                            else:
+                                with EXCEL_FILES_LOCK:
+                                    wb_w = load_workbook(filename=w_file, read_only=False)
+                                    if self._write_advance_to_sheet(
+                                        wb_w, employee_name, amount, currency, option, date, old_amount=old_amount
+                                    ):
+                                        wb_w.save(w_file)
+                                        logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
+                                    wb_w.close()
                         except Exception as w_err:
                             logger.error("Chyba při zápisu zálohy do týdenního souboru %s: %s", w_file.name, w_err)
             except Exception as week_err:

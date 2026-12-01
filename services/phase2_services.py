@@ -1,9 +1,12 @@
 """Služby fáze 2: statistiky, kontroly, zálohy a audit."""
 
 import json
+import logging
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def build_statistics(calendar_data, report_data, month, year):
@@ -113,6 +116,29 @@ def create_backup(source_path, backup_dir, reason="manual"):
     return target
 
 
+def prune_backups(backup_dir, keep=50, reason="before_entry"):
+    """Smaže nejstarší automatické zálohy daného typu nad limit `keep`.
+
+    Manuální a zálohy před obnovou se tímto limitem neřídí.
+    Vrací počet smazaných souborů.
+    """
+    directory = Path(backup_dir)
+    if not directory.exists():
+        return 0
+    matching = sorted(
+        (p for p in directory.glob(f"*_{reason}*") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+    )
+    removed = 0
+    for obsolete in matching[: max(len(matching) - keep, 0)]:
+        try:
+            obsolete.unlink()
+            removed += 1
+        except OSError as exc:
+            logger.warning("Nelze smazat starou zálohu %s: %s", obsolete, exc)
+    return removed
+
+
 def list_backups(backup_dir):
     """Vrátí zálohy seřazené od nejnovější."""
     directory = Path(backup_dir)
@@ -166,4 +192,3 @@ def delete_all_backups(backup_dir):
             file_path.unlink()
             deleted_count += 1
     return deleted_count
-

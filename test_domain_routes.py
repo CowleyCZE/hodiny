@@ -106,4 +106,3 @@ def test_monthly_report_route_is_available(route_client):
 
     assert response.status_code == 200
     assert "Měsíční Report" in response.get_data(as_text=True)
-

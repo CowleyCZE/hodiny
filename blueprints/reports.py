@@ -17,6 +17,7 @@ from services.phase2_services import (
     delete_backup,
     find_data_issues,
     list_backups,
+    prune_backups,
     read_audit,
     restore_backup,
     write_audit,
@@ -114,7 +115,10 @@ def zalohy():
                     "source": source, "colleague": colleague, "description": description,
                 }
                 save_record(Config.AUDIT_LOG_PATH, "prijem", record_prijem, record_id=record_id)
-                msg = f"Příjem ({source}) byl úspěšně upraven." if record_id else f"Příjem ({source}) byl úspěšně uložen."
+                if record_id:
+                    msg = f"Příjem ({source}) byl úspěšně upraven."
+                else:
+                    msg = f"Příjem ({source}) byl úspěšně uložen."
                 flash(msg, "success")
 
             else:  # zaloha
@@ -282,12 +286,14 @@ def backups():
         try:
             if action == "create":
                 backup = create_backup(g.excel_manager.get_active_file_path(), Config.BACKUP_PATH, "manual")
+                prune_backups(Config.BACKUP_PATH, keep=50)
                 write_audit(Config.AUDIT_LOG_PATH, "BACKUP_CREATED", {"name": backup.name})
                 flash("Záloha byla vytvořena.", "success")
             elif action == "restore":
                 backup_name = request.form.get("backup_name", "")
                 create_backup(g.excel_manager.get_active_file_path(), Config.BACKUP_PATH, "before_restore")
                 restore_backup(Config.BACKUP_PATH, backup_name, g.excel_manager.get_active_file_path())
+                g.excel_manager.invalidate_workbook()
                 write_audit(Config.AUDIT_LOG_PATH, "BACKUP_RESTORED", {"name": backup_name})
                 flash("Záloha byla obnovena.", "success")
             elif action == "delete":

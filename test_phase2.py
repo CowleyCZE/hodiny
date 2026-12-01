@@ -1,8 +1,11 @@
+import os
+import time
 from datetime import date
 
 from employee_management import EmployeeManager
 from services.export_service import build_csv, build_pdf
 from services.phase2_services import (
+    prune_backups,
     build_statistics,
     create_backup,
     delete_all_backups,
@@ -65,3 +68,23 @@ def test_employee_can_be_deactivated_without_deletion(tmp_path):
     assert manager.get_all_employees()[0]["active"] is False
     assert manager.activate_employee("Jan Test") is True
     assert manager.get_active_employee_names() == ["Jan Test"]
+
+
+def test_prune_backups_smaze_nejstarsi_nad_limit(tmp_path):
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir()
+    now = time.time()
+    for index in range(60):
+        path = backup_dir / f"Hodiny_Cap_20260101_{index:04d}_before_entry.xlsx"
+        path.write_bytes(b"x")
+        os.utime(path, (now - 1000 + index, now - 1000 + index))
+    manual = backup_dir / "Hodiny_Cap_20260102_9999_manual.xlsx"
+    manual.write_bytes(b"m")
+
+    removed = prune_backups(backup_dir, keep=50)
+
+    assert removed == 10
+    remaining = sorted(p.name for p in backup_dir.glob("*_before_entry*"))
+    assert len(remaining) == 50
+    assert remaining[0].endswith("_0010_before_entry.xlsx")
+    assert manual.exists()

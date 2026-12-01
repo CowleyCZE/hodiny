@@ -16,7 +16,9 @@ def manage_employees():
         action = request.form.get("action")
         try:
             if action == "add":
-                g.employee_manager.pridat_zamestnance(request.form.get("name", "").strip())
+                new_name = request.form.get("name", "").strip()
+                g.employee_manager.pridat_zamestnance(new_name)
+                flash(f"Zaměstnanec '{new_name}' byl přidán.", "success")
             elif action == "select":
                 name = request.form.get("employee_name", "")
                 if name in g.employee_manager.vybrani_zamestnanci:

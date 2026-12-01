@@ -10,8 +10,14 @@ from utils.logger import setup_logger
 logger = setup_logger("excel_config_service")
 
 
-def _sheet_matches(configured_sheet, requested_sheet):
-    """Vrátí True, pokud konfigurace listu platí i pro dynamickou variantu týdne."""
+def _sheet_matches(configured_sheet, requested_sheet, dynamic_rule=None):
+    """Vrátí True, pokud konfigurace listu platí i pro dynamickou variantu.
+
+    dynamic_rule:
+      - None: jen přímá shoda + pravidlo pro týdenní listy ("Týden 40" atd.)
+      - "monthly_hod": pravidlo pro měsíční listy typu MMhod26 – konfigurace platí
+        pro jakýkoliv list se stejným suffixem za "hod" (např. 01hod26, 05hod26)
+    """
     if not configured_sheet or not requested_sheet:
         return configured_sheet == requested_sheet
 
@@ -20,6 +26,9 @@ def _sheet_matches(configured_sheet, requested_sheet):
 
     if configured_sheet == Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME:
         return requested_sheet == configured_sheet or requested_sheet.startswith(f"{configured_sheet} ")
+
+    if dynamic_rule == "monthly_hod" and "hod" in configured_sheet and "hod" in requested_sheet:
+        return configured_sheet.split("hod")[-1] == requested_sheet.split("hod")[-1]
 
     return False
 
@@ -39,7 +48,9 @@ def load_dynamic_excel_config(config_path=None):
         return {}
 
 
-def get_configured_cells(config_section, field_key, active_filename, sheet_name=None, config_path=None):
+def get_configured_cells(
+    config_section, field_key, active_filename, sheet_name=None, config_path=None, dynamic_rule=None
+):
     """Vrátí seznam souřadnic z dynamické konfigurace pro konkrétní field."""
     config = load_dynamic_excel_config(config_path)
     field_configs = config.get(config_section, {}).get(field_key, [])
@@ -56,7 +67,7 @@ def get_configured_cells(config_section, field_key, active_filename, sheet_name=
             continue
 
         configured_sheet = field_config.get("sheet")
-        if sheet_name and not _sheet_matches(configured_sheet, sheet_name):
+        if sheet_name and not _sheet_matches(configured_sheet, sheet_name, dynamic_rule):
             logger.warning(
                 "Konfigurace pro %s/%s odkazuje na jiný list: %s (očekáván %s)",
                 config_section,

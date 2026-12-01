@@ -11,7 +11,7 @@ from pathlib import Path
 
 from config import Config
 from performance_optimizations import invalidate_excel_status_cache, optimize_excel_operations, perf_monitor
-from services.phase2_services import create_backup, find_data_issues, write_audit
+from services.phase2_services import create_backup, find_data_issues, prune_backups, write_audit
 from services.sync_service import sync_excel_state
 from services.turnus_service import get_active_turnus, validate_date_for_entry
 
@@ -27,6 +27,29 @@ def cleanup_temp_files(base_path):
                 temp_file.unlink()
         except OSError:
             pass
+
+
+def _week_hours_across_months(excel_manager, employees, reference_date, month_data):
+    """Sečte hodiny ISO týdne i když týden překlápí dva měsíce."""
+    week_start = reference_date - dt.timedelta(days=reference_date.weekday())
+    week_end = week_start + dt.timedelta(days=6)
+
+    calendar_cache = {(reference_date.year, reference_date.month): month_data}
+    for year, month in {(week_start.year, week_start.month), (week_end.year, week_end.month)}:
+        if (year, month) not in calendar_cache:
+            try:
+                calendar_cache[(year, month)] = excel_manager.generate_calendar_data(month, year, employees)
+            except Exception:
+                logger.exception("Nelze načíst kalendářní data pro %s-%s.", year, month)
+                calendar_cache[(year, month)] = {}
+
+    total = 0.0
+    day = week_start
+    while day <= week_end:
+        day_data = calendar_cache.get((day.year, day.month), {}).get(day.isoformat(), {})
+        total += day_data.get("hours", 0.0) or 0.0
+        day += dt.timedelta(days=1)
+    return round(total, 2)
 
 
 def build_dashboard_context(excel_manager, settings, employees=None):
@@ -52,16 +75,8 @@ def build_dashboard_context(excel_manager, settings, employees=None):
             period_summary["today_hours"] = today.get("hours", 0.0)
             period_summary["today_free"] = today.get("free_days", 0) > 0 and today.get("hours", 0.0) == 0
             period_summary["month_hours"] = round(sum(item["total_hours"] for item in month_report.values()), 2)
-            week_data = excel_manager.generate_calendar_data(
-                current_datetime.month, current_datetime.year, employees
-            )
-            period_summary["week_hours"] = round(
-                sum(
-                    item["hours"]
-                    for date_key, item in week_data.items()
-                    if dt.date.fromisoformat(date_key).isocalendar().week == current_datetime.isocalendar().week
-                ),
-                2,
+            period_summary["week_hours"] = _week_hours_across_months(
+                excel_manager, employees, current_datetime.date(), month_data
             )
             month_start = current_datetime.date().replace(day=1)
             active_turnus_for_issues = get_active_turnus()
@@ -75,10 +90,12 @@ def build_dashboard_context(excel_manager, settings, employees=None):
                 turnus_start=turnus_start_for_issues
             )
     except Exception:
+        logger.exception("Chyba při sestavování dashboardu – Excel data nebudou zobrazena.")
         excel_exists = False
 
     active_turnus = get_active_turnus()
-    turnus_project_name = active_turnus["name"] if active_turnus else settings.get("project_info", {}).get("name", "Nepojmenovaný projekt")
+    default_project_name = settings.get("project_info", {}).get("name", "Nepojmenovaný projekt")
+    turnus_project_name = active_turnus["name"] if active_turnus else default_project_name
 
     context = {
         "active_filename": Config.EXCEL_TEMPLATE_NAME,
@@ -152,6 +169,7 @@ def save_time_entry(
     if isinstance(active_path, (str, Path)):
         try:
             create_backup(active_path, Config.BACKUP_PATH, "before_entry")
+            prune_backups(Config.BACKUP_PATH, keep=50)
         except (FileNotFoundError, OSError) as error:
             # Záloha nesmí zabránit běžnému zápisu, pokud soubor ještě neexistuje.
             logger.warning("Automatickou zálohu se nepodařilo vytvořit: %s", error)

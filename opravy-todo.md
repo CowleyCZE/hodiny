@@ -52,7 +52,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: `git rm --cached` pro excel/Hodiny2025.xlsx, Hodiny2026.xlsx, Hodiny_Cap.xlsx, Hodiny_Cap_Tyden_38.xlsx, Hodiny_Cap_Tyden_40.xlsx a data/settings.json, employee_config.json, turnusy.json (lokální soubory zůstávají). `.gitignore` nyní výslovně vyjmenovává runtime JSON. Ve sledování zůstaly jen excel/MMcash26_v2.md a MMhod26_v2.md. Webhook (git reset --hard) už runtime data nepřepíše, protože nejsou v repu.
 
-4. [] Obnova zálohy je přepsána zastaralým workbookem z cache ExcelManageru (P1, typ: chyba logiky)
+4. [x] Obnova zálohy je přepsána zastaralým workbookem z cache ExcelManageru (P1, typ: chyba logiky)
 
     Soubor/funkce: blueprints/reports.py:262–267 (`backups`, akce `restore`); excel_manager.py:279–290 (`close_cached_workbooks`); app.py:119–123 (`teardown_request`)
 
@@ -64,7 +64,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: excel_manager.py – nová metoda `invalidate_workbook(filename)` (zahodí cache záznam bez ukládání, pod `self._file_lock`). Zavoláno v blueprints/reports.py (`backups`, akce `restore`), blueprints/excel.py (`upload_file` po `save_uploaded_file` a `upload_confirm` po `confirm_overwrite`). Nový test soubor `test_cache_invalidation.py` (3 testy včetně route testu přes `app.test_client()`): obnovená záloha hodnota „A“ přežije teardown requestu. Plná sada: 97 passed.
 
 5. [] Sjednotit zápisy do Hodiny_Cap.xlsx pod společný zámek (race condition) (P1, typ: chyba logiky)
 

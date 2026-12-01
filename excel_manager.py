@@ -286,6 +286,25 @@ class ExcelManager:
         """Vytvoří nový list zkopírováním šablony 'Týden' v rámci workbooku."""
         create_week_sheet_from_template(workbook, sheet_name)
 
+    def invalidate_workbook(self, filename=None):
+        """Zahodí workbook z cache BEZ ukládání (po externím přepsání souboru na disku).
+
+    Použít po obnově zálohy nebo uploadu souboru, jinak by close_cached_workbooks
+    při ukončení requestu přepsal nový obsah zastaralým obsahem z cache.
+    """
+        try:
+            target_path = safe_excel_path(self.base_path, filename or self.active_filename)
+        except Exception:
+            return
+        cache_key = str(target_path.absolute())
+        with self._file_lock:
+            wb = self._workbook_cache.pop(cache_key, None)
+        if wb:
+            try:
+                wb.close()
+            except Exception:
+                logger.warning("Nelze zavřít invalidovaný workbook %s", cache_key, exc_info=True)
+
     def close_cached_workbooks(self):
         """Flush + zavření všech workbooků v cache (volat při ukončení requestu)."""
         with self._file_lock:

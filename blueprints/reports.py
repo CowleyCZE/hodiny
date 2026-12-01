@@ -288,6 +288,7 @@ def backups():
                 backup_name = request.form.get("backup_name", "")
                 create_backup(g.excel_manager.get_active_file_path(), Config.BACKUP_PATH, "before_restore")
                 restore_backup(Config.BACKUP_PATH, backup_name, g.excel_manager.get_active_file_path())
+                g.excel_manager.invalidate_workbook()
                 write_audit(Config.AUDIT_LOG_PATH, "BACKUP_RESTORED", {"name": backup_name})
                 flash("Záloha byla obnovena.", "success")
             elif action == "delete":

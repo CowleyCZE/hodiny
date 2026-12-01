@@ -153,17 +153,70 @@ class VoiceProcessor:
                 return action
         return None
 
+    _CZECH_HOUR_WORDS = {
+        "nula": 0,
+        "jedni": 1,
+        "dvou": 2,
+        "tři": 3,
+        "čtyř": 4,
+        "pěti": 5,
+        "šesti": 6,
+        "sedmi": 7,
+        "osmi": 8,
+        "devíti": 9,
+        "deseti": 10,
+        "jedenácti": 11,
+        "dvanácti": 12,
+        "třinácti": 13,
+        "čtrnácti": 14,
+        "patnácti": 15,
+        "šestnácti": 16,
+        "sedmnácti": 17,
+        "osmnácti": 18,
+    }
+
+    @staticmethod
+    def _is_valid_time(hour, minute):
+        return 0 <= hour <= 23 and 0 <= minute <= 59
+
+    @classmethod
+    def _hour_from_word(cls, word):
+        return cls._CZECH_HOUR_WORDS.get(word.strip().lower())
+
     def _extract_time(self, text):
-        time_patterns = [
-            r"od\s+(\d{1,2}):\d{2}\s+do\s+(\d{1,2}):\d{2}",
-            r"(\d{1,2}):\d{2}\s*-\s*(\d{1,2}):\d{2}",
+        # Formát s minutami: "od 7:30 do 16:45" nebo "7:30-16:45" – minuty se zachovají.
+        minute_patterns = [
+            r"od\s+(\d{1,2}):(\d{2})\s+do\s+(\d{1,2}):(\d{2})",
+            r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})",
         ]
-        for pattern in time_patterns:
-            match = re.search(pattern, text)
+        for pattern in minute_patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
             if match:
-                start, end = int(match.group(1)), int(match.group(2))
-                if 0 <= start <= 23 and 0 <= end <= 23:
-                    return {"start_time": f"{start:02d}:00", "end_time": f"{end:02d}:00"}
+                start_h, start_m, end_h, end_m = (int(g) for g in match.groups())
+                if self._is_valid_time(start_h, start_m) and self._is_valid_time(end_h, end_m):
+                    return {"start_time": f"{start_h:02d}:{start_m:02d}", "end_time": f"{end_h:02d}:{end_m:02d}"}
+
+        # Kombinace celé hodiny a času s minutami: "od 7 do 7:30"
+        match = re.search(r"od\s+(\d{1,2})\s+do\s+(\d{1,2}):(\d{2})", text, re.IGNORECASE)
+        if match:
+            start_h, end_h, end_m = int(match.group(1)), int(match.group(2)), int(match.group(3))
+            if 0 <= start_h <= 23 and self._is_valid_time(end_h, end_m):
+                return {"start_time": f"{start_h:02d}:00", "end_time": f"{end_h:02d}:{end_m:02d}"}
+
+        # Celé hodiny: "od 7 do 16"
+        match = re.search(r"od\s+(\d{1,2})\s+do\s+(\d{1,2})\b", text, re.IGNORECASE)
+        if match:
+            start, end = int(match.group(1)), int(match.group(2))
+            if 0 <= start <= 23 and 0 <= end <= 23:
+                return {"start_time": f"{start:02d}:00", "end_time": f"{end:02d}:00"}
+
+        # Slovní číslovky: "od sedmi do šestnácti"
+        match = re.search(r"od\s+([a-zA-Zá-žÁ-Ž]+)\s+do\s+([a-zA-Zá-žÁ-Ž]+)", text, re.IGNORECASE)
+        if match:
+            start = self._hour_from_word(match.group(1))
+            end = self._hour_from_word(match.group(2))
+            if start is not None and end is not None:
+                return {"start_time": f"{start:02d}:00", "end_time": f"{end:02d}:00"}
         return {}
 
     def _extract_lunch(self, text):

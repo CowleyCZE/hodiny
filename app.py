@@ -161,7 +161,8 @@ def github_webhook():
     secret = os.environ.get("GITHUB_WEBHOOK_SECRET")
     if not secret:
         logger.error("Webhook rejected - GITHUB_WEBHOOK_SECRET is not set")
-        return jsonify({"status": "error", "message": "Webhook není nakonfigurován (chybí GITHUB_WEBHOOK_SECRET)."}), 503
+        message = "Webhook není nakonfigurován (chybí GITHUB_WEBHOOK_SECRET)."
+        return jsonify({"status": "error", "message": message}), 503
 
     signature_header = request.headers.get("X-Hub-Signature-256", "")
     body = request.get_data()

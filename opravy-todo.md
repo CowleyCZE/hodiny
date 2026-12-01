@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-01
+Poslední aktualizace: 2026-12-01 (body 1–6 hotovy, P1 kompletní)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -80,7 +80,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: Nový `services/file_locks.py` s modulovým `EXCEL_FILES_LOCK` (RLock). ExcelManager používá modulový zámek + sdílenou workbook cache (`_SHARED_WORKBOOK_CACHE`) a nový veřejný context manager `workbook()`. ZalohyManager přijímá `excel_manager` (app.py předává `g.excel_manager`) a zapisuje hlavní i týdenní soubory přes sdílenou cache (atomické ukládání pod zámkem); fallback bez cache zůstává pod zámkem. Hodiny2025Manager zapisuje `zapis_vydaje`/`zapis_pracovni_doby` pod zámkem. Navíc opraveno: `ulozit_pracovni_dobu` (týdenní soubor) ukládá atomicky přes `_atomic_save` pod zámkem, `get_or_create_weekly_file` vytváří soubor pod zámkem, `save_turnus_data` zapisuje atomicky (torn read při souběžném vytvoření turnusy.json). Nový test `test_file_locks.py` (2 testy, včetně souběžného zápisu /api/quick_time_entry + /zalohy ze dvou vláken – oba zápisy přežijí). Plná sada 99 passed (13 opakovaných běhů bez flaku).
 
-6. [] Hlasové příkazy: zachovat minuty času a podporovat formáty slíbené v README (P1, typ: chyba funkce)
+6. [x] Hlasové příkazy: zachovat minuty času a podporovat formáty slíbené v README (P1, typ: chyba funkce)
 
     Soubor/funkce: utils/voice_processor.py:141–152 (`_extract_time`); README.md sekce „Hlasové/textové příkazy"
 
@@ -92,7 +92,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: utils/voice_processor.py – přepsána `_extract_time`: (a) minuty se zachovávají (`od 7:30 do 16:45` → 07:30/16:45, i formát `7:30-16:45`); (b) nový vzor pro celé hodiny `od 7 do 16`; (c) nový vzor pro kombinaci `od 7 do 7:30`; (d) mapa slovných číslovek (nula…osmnácti) pro `od sedmi do šestnácti`; validace rozsahů 0–23 h / 0–59 min přes `_is_valid_time`. Nový test soubor `test_voice_processor.py` (6 unit testů). Plná sada: 105 passed; flake8 na upravených souborech bez nových varování.
 
 7. [] Dashboard: duplicitní výpočet kalendáře a špatný týdenní součet při překladu měsíce (P2, typ: chyba logiky)
 

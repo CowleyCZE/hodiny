@@ -94,7 +94,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: utils/voice_processor.py – přepsána `_extract_time`: (a) minuty se zachovávají (`od 7:30 do 16:45` → 07:30/16:45, i formát `7:30-16:45`); (b) nový vzor pro celé hodiny `od 7 do 16`; (c) nový vzor pro kombinaci `od 7 do 7:30`; (d) mapa slovných číslovek (nula…osmnácti) pro `od sedmi do šestnácti`; validace rozsahů 0–23 h / 0–59 min přes `_is_valid_time`. Nový test soubor `test_voice_processor.py` (6 unit testů). Plná sada: 105 passed; flake8 na upravených souborech bez nových varování.
 
-7. [] Dashboard: duplicitní výpočet kalendáře a špatný týdenní součet při překladu měsíce (P2, typ: chyba logiky)
+7. [x] Dashboard: duplicitní výpočet kalendáře a špatný týdenní součet při překladu měsíce (P2, typ: chyba logiky)
 
     Soubor/funkce: services/main_service.py:50–76 (`build_dashboard_context`)
 
@@ -106,7 +106,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: services/main_service.py – `generate_calendar_data` voláno jen jednou; nová funkce `_week_hours_across_months` počítá ISO týden napříč měsíci (dopočte chybějící sousední měsíc s vlastním ošetřením chyb); holé `except Exception` nahrazeno `logger.exception`. Nový test `test_dashboard_service.py` (3 testy).
 
 8. [] Odstranit zápis do Excelu a přetěžování při každém GET requestu (P2, typ: vylepšení)
 
@@ -122,7 +122,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení:
 
-9. [] Opravit open redirect v /auth/login (P2, typ: bezpečnost)
+9. [x] Opravit open redirect v /auth/login (P2, typ: bezpečnost)
 
     Soubor/funkce: blueprints/auth.py:29 (`redirect(request.args.get("next") or url_for("main.index"))`)
 
@@ -134,7 +134,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: blueprints/auth.py – nová funkce `_is_safe_redirect_url` (povolí jen relativní cesty; `url_has_allowed_host_and_scheme` už neexistuje ve Werkzeug 3.1, proto lokální kontrola přes `urllib.parse.urlsplit`). Neplatné `next` → redirect na index. Nový test `test_auth_redirect.py` (2 testy: blokace evil.com, zachování lokální cesty).
 
 10. [] Povinný/perzistentní SECRET_KEY v produkci (P2, typ: bezpečnost)
 

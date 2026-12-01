@@ -38,7 +38,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: app.py (`github_webhook`) – přidáno načtení `GITHUB_WEBHOOK_SECRET` z env, ověření HMAC-SHA256 podpisu z hlavičky `X-Hub-Signature-256` přes `hmac.compare_digest`; chybějící secret → 503, neplatný podpis → 403. Nový test Webhook soubor `test_webhook.py` (5 testů) – všechny prošly; plná sada testů viz ověření v bodě 3.
 
-3. [] Deployment nesmí přepisovat runtime data (git reset --hard nad sledovanými Excel/JSON daty) (P1, typ: chyba logiky)
+3. [x] Deployment nesmí přepisovat runtime data (git reset --hard nad sledovanými Excel/JSON daty) (P1, typ: chyba logiky)
 
     Soubor/funkce: app.py:191–202 (`github_webhook` – `git reset --hard origin/main`); git index: `excel/*.xlsx`, `data/settings.json`, `data/employee_config.json`, `data/turnusy.json`
 
@@ -50,7 +50,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: 2
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: `git rm --cached` pro excel/Hodiny2025.xlsx, Hodiny2026.xlsx, Hodiny_Cap.xlsx, Hodiny_Cap_Tyden_38.xlsx, Hodiny_Cap_Tyden_40.xlsx a data/settings.json, employee_config.json, turnusy.json (lokální soubory zůstávají). `.gitignore` nyní výslovně vyjmenovává runtime JSON. Ve sledování zůstaly jen excel/MMcash26_v2.md a MMhod26_v2.md. Webhook (git reset --hard) už runtime data nepřepíše, protože nejsou v repu.
 
 4. [] Obnova zálohy je přepsána zastaralým workbookem z cache ExcelManageru (P1, typ: chyba logiky)
 

@@ -55,8 +55,12 @@ logs/
 *.log.*
 backups/
 
-# Data soubory (pokud obsahují citlivé údaje)
-# (settings.json, employee_config.json a turnusy.json jsou sledovány v gitu)
+# Data soubory (runtime data aplikace, obsahují citlivé údaje)
+# Zapisované soubory (settings.json, employee_config.json, turnusy.json)
+# se neukládají do gitu – vytváří je aplikace za běhu.
+data/settings.json
+data/employee_config.json
+data/turnusy.json
 
 # Testovací soubory a cache
 .pytest_cache/

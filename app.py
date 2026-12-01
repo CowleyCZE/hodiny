@@ -82,7 +82,7 @@ def before_request_handler():
     )
     g.hodiny2025_manager = Hodiny2025Manager(Config.EXCEL_BASE_PATH)
     g.excel_manager = ExcelManager(Config.EXCEL_BASE_PATH, hodiny2025_manager=g.hodiny2025_manager)
-    g.zalohy_manager = ZalohyManager(Config.EXCEL_BASE_PATH)
+    g.zalohy_manager = ZalohyManager(Config.EXCEL_BASE_PATH, excel_manager=g.excel_manager)
     active_turnus = get_active_turnus()
     if active_turnus:
         g.excel_manager.update_project_info(

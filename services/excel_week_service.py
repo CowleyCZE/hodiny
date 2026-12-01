@@ -8,6 +8,7 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 
 from config import Config
+from services.file_locks import EXCEL_FILES_LOCK
 from utils.logger import setup_logger
 
 logger = setup_logger("excel_week_service")
@@ -85,11 +86,14 @@ def get_or_create_weekly_file(base_path, active_file_path, week_number, project_
         return weekly_file_path
 
     # Vždy kopíruj ze šablony (active_file_path = Hodiny_Cap.xlsx)
-    shutil.copy(active_file_path, weekly_file_path)
-    logger.info("Vytvořen týdenní soubor %s zkopírováním ze šablony %s", weekly_filename, active_file_path.name)
+    # Pod sdíleným zámkem – souběžný request nesmí číst půlhotový soubor.
+    with EXCEL_FILES_LOCK:
+        if not weekly_file_path.exists():
+            shutil.copy(active_file_path, weekly_file_path)
+            logger.info("Vytvořen týdenní soubor %s zkopírováním ze šablony %s", weekly_filename, active_file_path.name)
 
-    # Přidej do nového souboru listy z předchozích týdnů od začátku projektu
-    _merge_previous_week_sheets(base_path, active_file_path.stem, weekly_file_path, week_number, project_start_date)
+            # Přidej do nového souboru listy z předchozích týdnů od začátku projektu
+            _merge_previous_week_sheets(base_path, active_file_path.stem, weekly_file_path, week_number, project_start_date)
 
     return weekly_file_path
 

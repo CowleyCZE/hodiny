@@ -11,11 +11,11 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from threading import RLock
 
 from openpyxl import load_workbook
 from config import Config
 from services.excel_config_service import get_configured_cells
+from services.file_locks import EXCEL_FILES_LOCK
 from services.excel_metadata_service import load_metadata, save_metadata, set_file_category
 from services.excel_report_service import generate_calendar_data, generate_monthly_report_from_workbook
 from services.excel_week_service import (
@@ -38,6 +38,12 @@ except ImportError:
     logger = logging.getLogger("excel_manager")
 
 
+# Sdílená workbook cache napříč všemi instancemi ExcelManager (klíč = absolutní cesta).
+# Díky tomu zápisy z různých manažerů/requestů míří do jednoho objektu a
+# close_cached_workbooks nepřepíše cizí změny zastaralým obsahem.
+_SHARED_WORKBOOK_CACHE = {}
+
+
 class ExcelManager:
     """Správa a manipulace s hlavním Excel souborem."""
 
@@ -47,8 +53,8 @@ class ExcelManager:
         self.active_filename = Config.EXCEL_TEMPLATE_NAME
         self.active_file_path = self.base_path / self.active_filename
         self.current_project_name = None
-        self._file_lock = RLock()
-        self._workbook_cache = {}
+        self._file_lock = EXCEL_FILES_LOCK
+        self._workbook_cache = _SHARED_WORKBOOK_CACHE
         self._metadata_path = self.base_path / "metadata.json"
         self.hodiny2025_manager = hodiny2025_manager
         logger.info("ExcelManager inicializován pro: %s", self.active_file_path)
@@ -188,55 +194,59 @@ class ExcelManager:
                 raise ValueError("Seznam zaměstnanců nesmí být prázdný.")
 
             # Zachovej historické týdenní soubory kvůli kompatibilitě a testům.
-            weekly_file_path = self._get_or_create_weekly_file(week_number)
-            weekly_workbook = self._get_weekly_workbook(weekly_file_path)
-            if not weekly_workbook:
-                raise IOError(f"Workbook {weekly_file_path} se nepodařilo otevřít.")
+            # Celý read-modify-write cyklus pod sdíleným zámkem – souběžné requesty
+            # (např. zálohy) nesmí číst/ukládat týdenní soubor během mutace.
+            with EXCEL_FILES_LOCK:
+                weekly_file_path = self._get_or_create_weekly_file(week_number)
+                weekly_workbook = self._get_weekly_workbook(weekly_file_path)
+                if not weekly_workbook:
+                    raise IOError(f"Workbook {weekly_file_path} se nepodařilo otevřít.")
 
-            try:
-                weekly_sheet_name, weekly_sheet = ensure_week_sheet(weekly_workbook, week_number)
-                write_time_entry_to_sheet(
-                    weekly_sheet,
-                    weekly_sheet_name,
-                    date_obj,
-                    start_time_str,
-                    end_time_str,
-                    lunch_duration_str,
-                    employees,
-                    self._get_cell_coordinates,
-                    self.current_project_name,
-                    work_description=work_description,
-                    category=category,
-                    week_number=week_number,
-                )
-                weekly_workbook.save(weekly_file_path)
-            finally:
-                weekly_workbook.close()
+                try:
+                    weekly_sheet_name, weekly_sheet = ensure_week_sheet(weekly_workbook, week_number)
+                    write_time_entry_to_sheet(
+                        weekly_sheet,
+                        weekly_sheet_name,
+                        date_obj,
+                        start_time_str,
+                        end_time_str,
+                        lunch_duration_str,
+                        employees,
+                        self._get_cell_coordinates,
+                        self.current_project_name,
+                        work_description=work_description,
+                        category=category,
+                        week_number=week_number,
+                    )
+                    self._atomic_save(weekly_workbook, str(weekly_file_path))
+                finally:
+                    weekly_workbook.close()
 
             # Aktivní soubor drží současné UI a reportovací flow.
             with self._get_workbook(filename=self.active_filename, read_only=False) as workbook:
                 if not workbook:
                     raise IOError(f"Workbook {self.active_file_path} se nepodařilo otevřít.")
 
-                sheet_name = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} {week_number}"
-                if sheet_name not in workbook.sheetnames:
-                    self._create_week_sheet_from_template(workbook, sheet_name)
+                with EXCEL_FILES_LOCK:
+                    sheet_name = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} {week_number}"
+                    if sheet_name not in workbook.sheetnames:
+                        self._create_week_sheet_from_template(workbook, sheet_name)
 
-                sheet = workbook[sheet_name]
-                write_time_entry_to_sheet(
-                    sheet,
-                    sheet_name,
-                    date_obj,
-                    start_time_str,
-                    end_time_str,
-                    lunch_duration_str,
-                    employees,
-                    self._get_cell_coordinates,
-                    self.current_project_name,
-                    work_description=work_description,
-                    category=category,
-                    week_number=week_number,
-                )
+                    sheet = workbook[sheet_name]
+                    write_time_entry_to_sheet(
+                        sheet,
+                        sheet_name,
+                        date_obj,
+                        start_time_str,
+                        end_time_str,
+                        lunch_duration_str,
+                        employees,
+                        self._get_cell_coordinates,
+                        self.current_project_name,
+                        work_description=work_description,
+                        category=category,
+                        week_number=week_number,
+                    )
 
             if self.hodiny2025_manager:
                 try:
@@ -285,6 +295,10 @@ class ExcelManager:
     def _create_week_sheet_from_template(self, workbook, sheet_name):
         """Vytvoří nový list zkopírováním šablony 'Týden' v rámci workbooku."""
         create_week_sheet_from_template(workbook, sheet_name)
+
+    def workbook(self, filename=None, read_only=False):
+        """Veřejný context manager nad _get_workbook pro ostatní manažery."""
+        return self._get_workbook(filename, read_only=read_only)
 
     def invalidate_workbook(self, filename=None):
         """Zahodí workbook z cache BEZ ukládání (po externím přepsání souboru na disku).

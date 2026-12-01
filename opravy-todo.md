@@ -66,7 +66,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: excel_manager.py – nová metoda `invalidate_workbook(filename)` (zahodí cache záznam bez ukládání, pod `self._file_lock`). Zavoláno v blueprints/reports.py (`backups`, akce `restore`), blueprints/excel.py (`upload_file` po `save_uploaded_file` a `upload_confirm` po `confirm_overwrite`). Nový test soubor `test_cache_invalidation.py` (3 testy včetně route testu přes `app.test_client()`): obnovená záloha hodnota „A“ přežije teardown requestu. Plná sada: 97 passed.
 
-5. [] Sjednotit zápisy do Hodiny_Cap.xlsx pod společný zámek (race condition) (P1, typ: chyba logiky)
+5. [x] Sjednotit zápisy do Hodiny_Cap.xlsx pod společný zámek (race condition) (P1, typ: chyba logiky)
 
     Soubor/funkce: zalohy_manager.py:87–100 (`_get_active_workbook`/`_save_workbook`), hodiny2025_manager.py (`zapis_vydaje`); vs. excel_manager.py:63–105 (`_get_workbook` cache) a app.py:119 (`teardown` save)
 
@@ -78,7 +78,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: Nový `services/file_locks.py` s modulovým `EXCEL_FILES_LOCK` (RLock). ExcelManager používá modulový zámek + sdílenou workbook cache (`_SHARED_WORKBOOK_CACHE`) a nový veřejný context manager `workbook()`. ZalohyManager přijímá `excel_manager` (app.py předává `g.excel_manager`) a zapisuje hlavní i týdenní soubory přes sdílenou cache (atomické ukládání pod zámkem); fallback bez cache zůstává pod zámkem. Hodiny2025Manager zapisuje `zapis_vydaje`/`zapis_pracovni_doby` pod zámkem. Navíc opraveno: `ulozit_pracovni_dobu` (týdenní soubor) ukládá atomicky přes `_atomic_save` pod zámkem, `get_or_create_weekly_file` vytváří soubor pod zámkem, `save_turnus_data` zapisuje atomicky (torn read při souběžném vytvoření turnusy.json). Nový test `test_file_locks.py` (2 testy, včetně souběžného zápisu /api/quick_time_entry + /zalohy ze dvou vláken – oba zápisy přežijí). Plná sada 99 passed (13 opakovaných běhů bez flaku).
 
 6. [] Hlasové příkazy: zachovat minuty času a podporovat formáty slíbené v README (P1, typ: chyba funkce)
 

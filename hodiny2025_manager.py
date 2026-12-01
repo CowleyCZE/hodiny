@@ -18,6 +18,8 @@ from datetime import datetime, time
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+
+from services.file_locks import EXCEL_FILES_LOCK
 from openpyxl.cell import MergedCell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import coordinate_to_tuple
@@ -409,6 +411,13 @@ class Hodiny2025Manager:
 
     def zapis_vydaje(self, category: str, amount: float, currency: str, payment_method: str,
                      date_str: str, description: str = "", old_record: dict = None):
+        """Zapíše výdaj pod sdíleným zámkem (souběžné zápisy do Hodiny2026.xlsx)."""
+        with EXCEL_FILES_LOCK:
+            return self._zapis_vydaje_locked(category, amount, currency, payment_method,
+                                             date_str, description, old_record)
+
+    def _zapis_vydaje_locked(self, category: str, amount: float, currency: str, payment_method: str,
+                             date_str: str, description: str = "", old_record: dict = None):
         """Zapíše výdaj do odpovídajícího listu CAcashRR podle specifikace MMcash26.
         Pokud je zadán old_record, vyhledá odpovídající existující řádek a aktualizuje ho.
         """
@@ -501,6 +510,13 @@ class Hodiny2025Manager:
 
     def zapis_pracovni_doby(self, date_str, start_time_str, end_time_str, lunch_duration_str, num_employees,
                              firma: str = "", mesto: str = "", auto: str = "", mrazak_h: float = 0.0, poznamka: str = ""):
+        """Zapíše pracovní dobu pod sdíleným zámkem (souběžné zápisy do Hodiny2026.xlsx)."""
+        with EXCEL_FILES_LOCK:
+            return self._zapis_pracovni_doby_locked(date_str, start_time_str, end_time_str, lunch_duration_str,
+                                                    num_employees, firma, mesto, auto, mrazak_h, poznamka)
+
+    def _zapis_pracovni_doby_locked(self, date_str, start_time_str, end_time_str, lunch_duration_str, num_employees,
+                                    firma: str = "", mesto: str = "", auto: str = "", mrazak_h: float = 0.0, poznamka: str = ""):
         """Zapíše pracovní dobu do měsíčního listu (dle měsíce datumu) i do ročního listu (MMhod26 / 2026hod)."""
         try:
             date_obj = datetime.strptime(date_str, "%Y-%m-%d")

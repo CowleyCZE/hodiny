@@ -1,6 +1,9 @@
 """Bootstrap Flask aplikace a request lifecycle pro projekt Hodiny."""
 
 import datetime as dt
+import hashlib
+import hmac
+import os
 import subprocess
 from importlib import import_module
 
@@ -152,7 +155,21 @@ def github_webhook():
 
     Tento endpoint se spouští automaticky, když se pushne do main branche.
     Provede git fetch a reset na nejnovější verzi kódu z GitHub.
+    Vyžaduje platný HMAC-SHA256 podpis (X-Hub-Signature-256) vypočtený
+    z GITHUB_WEBHOOK_SECRET nastaveného v proměnných prostředí.
     """
+    secret = os.environ.get("GITHUB_WEBHOOK_SECRET")
+    if not secret:
+        logger.error("Webhook rejected - GITHUB_WEBHOOK_SECRET is not set")
+        return jsonify({"status": "error", "message": "Webhook není nakonfigurován (chybí GITHUB_WEBHOOK_SECRET)."}), 503
+
+    signature_header = request.headers.get("X-Hub-Signature-256", "")
+    body = request.get_data()
+    expected_signature = "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    if not signature_header or not hmac.compare_digest(signature_header, expected_signature):
+        logger.warning("Webhook rejected - invalid or missing X-Hub-Signature-256")
+        return jsonify({"status": "error", "message": "Neplatný podpis webhooku."}), 403
+
     event = request.headers.get("X-GitHub-Event")
 
     logger.info(f"GitHub webhook received: event={event}")

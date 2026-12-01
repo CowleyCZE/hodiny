@@ -10,7 +10,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
 ## Body
 
-1. [] Opravit konflikt závislostí v requirements.txt (P1, typ: chyba kódu)
+1. [x] Opravit konflikt závislostí v requirements.txt (P1, typ: chyba kódu)
 
     Soubor/funkce: requirements.txt:4 (Werkzeug==3.0.1)
 
@@ -22,9 +22,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: requirements.txt:4 – pin změněn na `Werkzeug==3.1.3`. Ověřeno: `pip install -r requirements.txt` proběhl úspěšně (Flask 3.1.1, Werkzeug 3.1.3), `python -m pytest -q` = 89 passed.
 
-2. [] Zabezpečit GitHub webhook endpoint (P1, typ: bezpečnost)
+2. [x] Zabezpečit GitHub webhook endpoint (P1, typ: bezpečnost)
 
     Soubor/funkce: app.py:163 (`github_webhook`), app.py:50 (výjimka z auth v `before_request_handler`)
 
@@ -36,7 +36,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: app.py (`github_webhook`) – přidáno načtení `GITHUB_WEBHOOK_SECRET` z env, ověření HMAC-SHA256 podpisu z hlavičky `X-Hub-Signature-256` přes `hmac.compare_digest`; chybějící secret → 503, neplatný podpis → 403. Nový test Webhook soubor `test_webhook.py` (5 testů) – všechny prošly; plná sada testů viz ověření v bodě 3.
 
 3. [] Deployment nesmí přepisovat runtime data (git reset --hard nad sledovanými Excel/JSON daty) (P1, typ: chyba logiky)
 

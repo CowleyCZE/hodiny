@@ -1,0 +1,235 @@
+# Opravy a vylepšení – Hodiny (evidence pracovní doby)
+
+Poslední aktualizace: 2026-12-01
+Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
+Priority: P1 kritické | P2 důležité | P3 vylepšení
+
+## Souhrn
+
+Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: všech 89 testů prochází, všech 15 hlavních rout vrací HTTP 200, aplikace se importuje a mapuje 56 rout. Hlavní rizika: (1) `requirements.txt` je v neřešitelném konfliktu verzí (instalace selhává), (2) neautentizovaný webhook endpoint spouští `git reset --hard` nad sledovanými runtime daty (Excel soubory i `data/*.json` jsou v gitu), což při deployi zahodí reálná data zapsaná aplikací, (3) paralelní zápisy do `Hodiny_Cap.xlsx` mimo sdílený zámek ExcelManageru a (4) obnova zálohy se tiše přepíše zastaralým workbookem z cache. Významná je i nesrovnalost hlasových příkazů s README (minuty času se zahazují, slovní formáty „od sedmi do šestnácti" nejsou podporovány).
+
+## Body
+
+1. [] Opravit konflikt závislostí v requirements.txt (P1, typ: chyba kódu)
+
+    Soubor/funkce: requirements.txt:4 (Werkzeug==3.0.1)
+
+    Popis problému: Flask==3.1.1 vyžaduje Werkzeug>=3.1, ale requirements.txt pinuje Werkzeug==3.0.1. Příkaz `pip install -r requirements.txt` končí chybou `ResolutionImpossible` – čerstvá instalace projektu není možná (ověřeno v tomto sandboxu).
+
+    Navržené řešení: Změnit pin na `Werkzeug==3.1.3` (nebo `Werkzeug>=3.1,<4`). Zkontrolovat kompatibilitu zbývajících pinů (click 8.1.7 je OK pro Flask 3.1).
+
+    Ověření: `pip install -r requirements.txt` skončí bez chyby; `python -c "import flask; print(flask.__version__)"` vypíše 3.1.x; `python -m pytest -q` projde.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+2. [] Zabezpečit GitHub webhook endpoint (P1, typ: bezpečnost)
+
+    Soubor/funkce: app.py:163 (`github_webhook`), app.py:50 (výjimka z auth v `before_request_handler`)
+
+    Popis problému: Endpoint `POST /webhook/github` je zcela neautentizovaný (before_request vrátí `None` pro všechny cesty `/webhook/`), neověřuje podpis `X-Hub-Signature-256` a spouští `git reset --hard` + restart WSGI. Kdokoli s dosahem na aplikaci může spustit deployment (reset na origin/main) a logovat výstup. Jde o unauthenticated remote trigger.
+
+    Navržené řešení: (a) Načíst `GITHUB_WEBHOOK_SECRET` z proměnných prostředí; (b) ověřit HMAC-SHA256 podpis těla requestu pomocí `hmac.compare_digest`; (c) při neplatném podpisu vrátit 403; (d) pokud secret není nastaven, endpoint vrátí 503 (nikoli tiché provádění).
+
+    Ověření: Test s pytest klientem – POST bez podpisu → 403, POST s platným podpisem vypočteným přes `hmac.new(secret, body, hashlib.sha256)` → 200/ignorováno dle eventu.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+3. [] Deployment nesmí přepisovat runtime data (git reset --hard nad sledovanými Excel/JSON daty) (P1, typ: chyba logiky)
+
+    Soubor/funkce: app.py:191–202 (`github_webhook` – `git reset --hard origin/main`); git index: `excel/*.xlsx`, `data/settings.json`, `data/employee_config.json`, `data/turnusy.json`
+
+    Popis problému: Runtime soubory, do kterých aplikace průběžně zapisuje (Hodiny_Cap.xlsx, Hodiny2026.xlsx, týdenní soubory, settings.json), jsou sledované v gitu (byly přidány i proti `.gitignore` pravidlu `*.xlsx`). Webhook provede `git reset --hard origin/main`, takže každý deploy tiše SMAŽE všechna data zapsaná aplikací od posledního commitu. Navíc commit „track and update settings, employee config and turnusy in git" (9aae0df) závazně sleduje soubory, které `.gitignore` má ignorovat – stav je nekonzistentní.
+
+    Navržené řešení: Vyjmout runtime data ze sledování (`git rm --cached excel/*.xlsx data/*.json`, ponechat lokální kopie) a v `.gitignore` je výslovně vyjmenovat; sledovat jen šablonu/vzor. Webhook ponechat pouze pro kód (reset už data nepřepíše, protože nebudou v repu). Alternativa: webhook udělá `git stash` + `git pull --rebase` + `git stash pop` – nedoporučeno, konflikty při deployi.
+
+    Ověření: `git ls-files | grep -E '^(data|excel)/'` neobsahuje runtime xlsx a runtime JSON; ruční zápis do Excelu → `git status` nezobrazuje změnu; deploy nezmění obsah `excel/Hodiny_Cap.xlsx`.
+
+    Závislosti: 2
+
+    Poznámka po dokončení:
+
+4. [] Obnova zálohy je přepsána zastaralým workbookem z cache ExcelManageru (P1, typ: chyba logiky)
+
+    Soubor/funkce: blueprints/reports.py:262–267 (`backups`, akce `restore`); excel_manager.py:279–290 (`close_cached_workbooks`); app.py:119–123 (`teardown_request`)
+
+    Popis problému: `restore_backup()` přepíše `Hodiny_Cap.xlsx` na disku, ale `g.excel_manager` drží starý workbook v `_workbook_cache`. Po skončení requestu `teardown_request` → `close_cached_workbooks()` atomicky uloží zastaralý obsah cache zpět nad právě obnovený soubor. Obnova zálohy se tím ztratí. Totéž hrozí po uploadu/overwrite (`upload_confirm`) – načtené workbooky v cache už neodpovídají novému souboru.
+
+    Navržené řešení: V route `backups` po úspěšné akci `restore` (a v `upload_file`/`upload_confirm` po přepsání) zavolat `g.excel_manager.close_cached_workbooks()`, ideálně přes novou metodu `invalidate_workbook(filename)` která jen zahodí cache záznam bez ukládání. Pro `ZalohyManager`/`Hodiny2025Manager` (bez cache) není třeba.
+
+    Ověření: Nový pytest test: vytvoř workbook se znakem A, ulož, uprav buňku (zaplní cache), vytvoř zálohu s hodnotou B, obnov zálohu, přečti soubor z disku – musí obsahovat B i po ukončení requestu (test přes `app.test_client()`).
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+5. [] Sjednotit zápisy do Hodiny_Cap.xlsx pod společný zámek (race condition) (P1, typ: chyba logiky)
+
+    Soubor/funkce: zalohy_manager.py:87–100 (`_get_active_workbook`/`_save_workbook`), hodiny2025_manager.py (`zapis_vydaje`); vs. excel_manager.py:63–105 (`_get_workbook` cache) a app.py:119 (`teardown` save)
+
+    Popis problému: `ZalohyManager` i `Hodiny2025Manager` si otevírají `Hodiny_Cap.xlsx` vlastním `load_workbook()` a ukládají ho, bez sdíleného zámku s `ExcelManager`, který tentýž soubor drží otevřený v `_workbook_cache` a ukládá ho při teardown requestu. Dva requesty nebo kombinace „záloha + záznam času" mohou vést ke ztrátě zápisu (poslední save přepíše cizí změny). Každý request navíc vytváří nové instance manažerů (v logu smoke testu se manažery tvoří 2–3× per request), takže instanční `RLock` chrání jen uvnitř jedné instance.
+
+    Navržené řešení: Zavést modulový sdílený zámek (např. `threading.RLock` v novém `services/file_locks.py` nebo file lock na úrovni souboru `flock`) a použít ho ve všech třech manažerech pro open/read/save `Hodiny_Cap.xlsx`. Dlouhodobě přesunout i `ZalohyManager` na cache `ExcelManageru`.
+
+    Ověření: Nový test: dvě vlákna s `app.test_client()` provedou souběžně `/api/quick_time_entry` a `/zalohy` POST; po dokončení obsah souboru obsahuje oba zápisy (součet záznamů = 2).
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+6. [] Hlasové příkazy: zachovat minuty času a podporovat formáty slíbené v README (P1, typ: chyba funkce)
+
+    Soubor/funkce: utils/voice_processor.py:141–152 (`_extract_time`); README.md sekce „Hlasové/textové příkazy"
+
+    Popis problému: Regexy zachytí `7:30–16:45`, ale výsledek se formátuje jako `{start:02d}:00` – minuty se tiše ZAHAZÍ (zapsáno 07:00–16:00). Dále README slibuje podporu „od 7 do 17" (bez dvojtečky) i slovní čísla „od sedmi do šestnácti" – `_extract_time` podporuje jen formát `H:MM`, takže běžné diktování „od 7 do 16" selže s chybou „Chybí čas začátku nebo konce".
+
+    Navržené řešení: Přepsat `_extract_time`: (a) zachytávat minuty (`f"{start:02d}:{m1:02d}"`); (b) přidat vzor `od\s+(\d{1,2})\s+do\s+(\d{1,2})\b` pro celé hodiny; (c) přidat mapu slovných číslovek (sedmi…osmnácti) pro vzor `od\s+(slovo)\s+do\s+(slovo)`. Validovat rozsahy 0–23 h / 0–59 min.
+
+    Ověření: Rozšířit/unit testy: „od 7:30 do 16:45" → 07:30/16:45; „od 7 do 16" → 07:00/16:00; „od sedmi do šestnácti" → 07:00/16:00; „od 7 do 7:30" -> chyba/validní dle pravidel. `python -m pytest -q` projde.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+7. [] Dashboard: duplicitní výpočet kalendáře a špatný týdenní součet při překladu měsíce (P2, typ: chyba logiky)
+
+    Soubor/funkce: services/main_service.py:50–76 (`build_dashboard_context`)
+
+    Popis problému: (a) `generate_calendar_data` je voláno dvakrát se stejnými argumenty (proměnné `month_data` a `week_data`) – dvojnásobná práce při každém načtení homepage. (b) `week_hours` se počítá pouze z dat aktuálního měsíce; když týden překlápí dva měsíce, dny z druhého měsíce se nezapočítají (a dny z překrývajícího se minulého měsíce také ne). (c) Celý blok je v `try/except Exception: excel_exists = False` bez logování – chyby (např. poškozený workbook) se tiše zahodí a UI jen zobrazí „Excel neexistuje".
+
+    Navržené řešení: Volat `generate_calendar_data` jen jednou a výsledek použít pro obě sumace; týdenní součet počítat z denních dat posledních ~7 dnů (nebo z ISO týdne napříč měsíci – načíst i sousední měsíc, když ISO týden spadá do dvou); nahradit `except Exception` za logování `logger.exception(...)`.
+
+    Ověření: Unit test se stubem ExcelManager: kalendář obsahuje 30.6. a 1.7., týden ISO 27 – `week_hours` zahrnuje oba dny; chybějící soubor zaloguje chybu (caplog).
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+8. [] Odstranit zápis do Excelu a přetěžování při každém GET requestu (P2, typ: vylepšení)
+
+    Soubor/funkce: app.py:53–115 (`before_request_handler`); excel_manager.py:385 (`update_project_info` – jen nastaví atribut, ale cache se uloží při teardown)
+
+    Popis problému: Smoke test ukázal, že i čistě čtecí GET (/, /statistics, …) modifikuje sledované soubory (`excel/Hodiny_Cap.xlsx`, `data/settings.json` – změřeno přes `git status`). Důvody: `before_request` na každý request vytváří 4 nové manažery, čte settings z disku a zapisuje je do session, `update_project_info` naplní cache workbook, který teardown uloží, a `cleanup_old_data()` běží per request. Vede k I/O zátěži, „špinavému" gitu a riziku konfliktů (viz bod 5).
+
+    Navržené řešení: (a) Instancovat manažery jednou (app-level, ne per-request) a držet je v `g` jen jako referenci; (b) `update_project_info` volat jen při změně turnusu/settings (porovnat s `current_project_name`), ne každý request; (c) `session["settings"]` číst z `load_app_settings()` bez zápisu do session; (d) `cleanup_old_data()` volat časovačem/raré (např. jednou za N minut) místo per request.
+
+    Ověření: `app.test_client().get("/")` 3× → `git status --short` prázdný; log neobsahuje opakované „inicializován" řádky per request; `python -m pytest -q` projde.
+
+    Závislosti: 5
+
+    Poznámka po dokončení:
+
+9. [] Opravit open redirect v /auth/login (P2, typ: bezpečnost)
+
+    Soubor/funkce: blueprints/auth.py:29 (`redirect(request.args.get("next") or url_for("main.index"))`)
+
+    Popis problému: Parametr `next` se použije bez validace – URL `https://podvodnik.example/…` po přihlášení přesměruje mimo aplikaci (klasický open redirect).
+
+    Navržené řešení: Použít `werkzeug.urls.url_has_allowed_host_and_scheme(next, request.host)`; při neplatné hodnotě přesměrovat na `url_for("main.index")`.
+
+    Ověření: Test: GET `/auth/login?next=https://evil.com` s platným POST přihlášením → Location začíná `/` (nikoli evil.com).
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+10. [] Povinný/perzistentní SECRET_KEY v produkci (P2, typ: bezpečnost)
+
+    Soubor/funkce: config.py:12 (`SECRET_KEY = os.environ.get("SECRET_KEY", secrets.token_hex(32))`)
+
+    Popis problému: Bez nastavené proměnné prostředí se klíč generuje náhodně při importu modulu. Pod gunicornem s více workery má každý worker jiný klíč → session/CSRF tokeny náhodně neplatí (občasné chyby 400 „Neplatný CSRF token"). Při restartu se odhlší všichni uživatelé. Na PythonAnywhere se klíč posílá v cookie chráněný náhodným klíčem – existuje riziko, že se nikde nastavený nemá.
+
+    Navržené řešení: V produkci (IS_PYTHONANYWHERE nebo DEBUG=False) vyžadovat env `SECRET_KEY` a při chybějícím klíči zalogovat chybu / selhat startup; pro lokální dev ponechat fallback. Dokumentovat nastavení v README.
+
+    Ověření: Start s `IS_PYTHONANYWHERE=1` a bez `SECRET_KEY` → jasná chyba v logu; se dvěma gunicorn workery funguje login+POST formulář bez chyby CSRF.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+11. [] Retence automatických záloh (P2, typ: chybějící funkce)
+
+    Soubor/funkce: services/main_service.py:100–105 (`save_time_entry` → `create_backup` „before_entry"); services/phase2_services.py:117–127 (`create_backup`)
+
+    Popis problému: Před každým zápisem pracovní doby se vytvoří nová timestampovaná kopie Excelu v `backups/` a nic se nemaže – složka rohne neomezeně (při denním zapisování stovky souborů ročně, každý kopie celého workbooku).
+
+    Navržené řešení: Po `create_backup` spustit `prune_backups(backup_dir, keep=50)` (smazat nejstarší `*_before_entry*` nad limit, manuální zálohy `*_manual*` a `*_before_restore*` zachovat nebo limitovat zvlášť). Zavolat z `save_time_entry` a `backups` route.
+
+    Ověření: Test: vytvořit 60 falešných záloh s upravenými mtime → po zápisu zbývá max 50 `before_entry` souborů; `backups/` GET stránka funguje.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+12. [] Přidat CI pipeline (pytest + flake8) (P2, typ: chybějící funkce)
+
+    Soubor/funkce: chybí `.github/workflows/` (není v repu); pytest.ini, setup.cfg existují
+
+    Popis problému: Projekt má 89 testů a lint konfiguraci, ale žádné CI – regrese se odhalují jen ručně. (Pozn.: po opravě bodu 14 bude flake8 čistý a lze ho zařadit do CI jako povinný.)
+
+    Navržené řešení: Vytvořit `.github/workflows/ci.yml`: Python 3.12, `pip install -r requirements.txt`, `python -m pytest -q`, `python -m flake8` (konfigurace už je v setup.cfg). Spouštět na push i PR do main.
+
+    Ověření: Workflow na GitHubu zezelená; failing test workflow zčervená (vyzkoušet naschvál lokálně stejnými příkazy).
+
+    Závislosti: 1, 14
+
+    Poznámka po dokončení:
+
+13. [] Sjednotit duplicitní načítání dynamické konfigurace (P3, typ: vylepšení)
+
+    Soubor/funkce: hodiny2025_manager.py:88–100 (`_load_dynamic_config`, `_get_cell_coordinates`, `_sheet_matches`) vs. services/excel_config_service.py:27–96
+
+    Popis problému: `Hodiny2025Manager` má vlastní kopii čtení `config.json` a vlastní pravidlo `_sheet_matches` (speciální pravidlo pro „hod" listy), které se liší od verze v `excel_config_service` (pravidlo pro „Týden" listy). Dvě kopie logiky se budou rozcházet při úpravách konfigurace.
+
+    Navržené řešení: Převést `Hodiny2025Manager` na `services.excel_config_service` (přidat do `_sheet_matches` i pravidlo pro „hod" listy jako parametr), vlastní kopie smazat.
+
+    Ověření: `python -m pytest -q` (test_hodiny2025_manager.py) projde; záloha se zapisuje do Hodiny2026.xlsx stejně jako předtím (integrační test test_zalohy_manager.py).
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+14. [] Vyčistit flake8 varování (39× hodiny2025_manager, drobnosti v testech) (P3, typ: vylepšení)
+
+    Soubor/funkce: hodiny2025_manager.py (E221/E241/E128/E501/W293, F841 `last_row` ř. 223), test_turnus_routes.py:51 (F841), test_turnus_service.py:4,7 (F401), blueprints/reports.py:117 (E501), zalohy_manager.py, services/zalohy_history_service.py, services/turnus_service.py, services/main_service.py, services/excel_view_service.py, services/phase2_services.py
+
+    Popis problému: `flake8` (konfigurace v setup.cfg, dle PROJEKT_POTREBY_A_REFAKTOR.md dříve čistý) nyní hlásí 53 varování, převážna část v hodiny2025_manager.py (vícenásobné mezery u operátorů, dlouhé řádky, mrtvá proměnná `last_row`).
+
+    Navržené řešení: Spustit `black --line-length 120 hodiny2025_manager.py` + ručně odebrat nepoužité importy/proměnné v testech; opravit E501 v blueprints/reports.py:117.
+
+    Ověření: `python -m flake8` vrátí 0 varování; `python -m pytest -q` projde.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+15. [] EmployeeManager: sdělit důvod odmítnutí a odstranit nepoužitý validační regex (P3, typ: chyba funkce)
+
+    Soubor/funkce: employee_management.py:97–112 (`pridat_zamestnance`, `_validate_employee_name`); config.py:45 (`EMPLOYEE_NAME_VALIDATION_REGEX`)
+
+    Popis problému: `pridat_zamestnance` vrací jen `False` bez rozlišení, zda zamítl duplicitu, nebo neplatné jméno – UI nemůže zobrazit konkrétní důvod (blueprints/employees.py tak hlásí generickou chybu). `Config.EMPLOYEE_NAME_VALIDATION_REGEX` je definovaný, ale nikde nepoužitý (mrtvá konfigurace) a `_validate_employee_name` číslice pozná jen ručně.
+
+    Navržené řešení: Nechat `ValueError` propagovat z `_validate_employee_name` (zachytit až v blueprintu s flash zprávou) a duplicitu hlásit vlastní zprávou; regex buď začít používat v `_validate_employee_name`, nebo odstranit z config.py.
+
+    Ověření: Test: přidání zaměstnance s číslicí vrátí konkrétní hlášku, duplicita druhou hlášku; UI /zamestnanci POST zobrazí flash s důvodem.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:
+
+16. [] Opravit rozbitý odkaz v README (P3, typ: vylepšení)
+
+    Soubor/funkce: README.md (odkaz na AUTORITATIVNI_SABLONA_HODINY_CAP.md s absolutní cestou `/home/cowley/Dokumenty/projekty/hodiny/...`)
+
+    Popis problému: Odkaz míří na absolutní lokální cestu konkrétního počítače; v repozitáři je soubor vedle README, takže relativní odkaz funguje všude.
+
+    Navržené řešení: Změnit na `[AUTORITATIVNI_SABLONA_HODINY_CAP.md](AUTORITATIVNI_SABLONA_HODINY_CAP.md)`.
+
+    Ověření: Otevřít README na GitHubu – odkaz vede na soubor v repu.
+
+    Závislosti: žádné
+
+    Poznámka po dokončení:

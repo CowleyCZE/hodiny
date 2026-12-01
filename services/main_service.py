@@ -11,7 +11,7 @@ from pathlib import Path
 
 from config import Config
 from performance_optimizations import invalidate_excel_status_cache, optimize_excel_operations, perf_monitor
-from services.phase2_services import create_backup, find_data_issues, write_audit
+from services.phase2_services import create_backup, find_data_issues, prune_backups, write_audit
 from services.sync_service import sync_excel_state
 from services.turnus_service import get_active_turnus, validate_date_for_entry
 
@@ -169,6 +169,7 @@ def save_time_entry(
     if isinstance(active_path, (str, Path)):
         try:
             create_backup(active_path, Config.BACKUP_PATH, "before_entry")
+            prune_backups(Config.BACKUP_PATH, keep=50)
         except (FileNotFoundError, OSError) as error:
             # Záloha nesmí zabránit běžnému zápisu, pokud soubor ještě neexistuje.
             logger.warning("Automatickou zálohu se nepodařilo vytvořit: %s", error)

@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-01 (body 1–6 hotovy, P1 kompletní)
+Poslední aktualizace: 2026-12-01 (všech 16 bodů hotovo: P1 + P2 + P3; 115 testů passed, flake8 čistý)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -108,7 +108,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: services/main_service.py – `generate_calendar_data` voláno jen jednou; nová funkce `_week_hours_across_months` počítá ISO týden napříč měsíci (dopočte chybějící sousední měsíc s vlastním ošetřením chyb); holé `except Exception` nahrazeno `logger.exception`. Nový test `test_dashboard_service.py` (3 testy).
 
-8. [] Odstranit zápis do Excelu a přetěžování při každém GET requestu (P2, typ: vylepšení)
+8. [x] Odstranit zápis do Excelu a přetěžování při každém GET requestu (P2, typ: vylepšení)
 
     Soubor/funkce: app.py:53–115 (`before_request_handler`); excel_manager.py:385 (`update_project_info` – jen nastaví atribut, ale cache se uloží při teardown)
 
@@ -120,7 +120,7 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: 5
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: app.py `before_request` – sdílené Excel manažery přes `_get_shared_excel_managers()` (cache key = `str(Config.EXCEL_BASE_PATH)`, kompatibilní s testy patchujícími Config); `session["settings"]` zapsán jen při skutečné změně; `update_project_info` volán jen při změně názvu projektu; `cleanup_old_data()` přes `_run_cleanup_old_data_if_due()` (max. jednou za 5 minut). Ověřeno: 3× GET `/` nezanechává změny v `excel/` ani `data/` (`git status --short` prázdný).
 
 9. [x] Opravit open redirect v /auth/login (P2, typ: bezpečnost)
 
@@ -136,7 +136,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení: blueprints/auth.py – nová funkce `_is_safe_redirect_url` (povolí jen relativní cesty; `url_has_allowed_host_and_scheme` už neexistuje ve Werkzeug 3.1, proto lokální kontrola přes `urllib.parse.urlsplit`). Neplatné `next` → redirect na index. Nový test `test_auth_redirect.py` (2 testy: blokace evil.com, zachování lokální cesty).
 
-10. [] Povinný/perzistentní SECRET_KEY v produkci (P2, typ: bezpečnost)
+1
+
+10. [x] Povinný/perzistentní SECRET_KEY v produkci (P2, typ: bezpečnost)
 
     Soubor/funkce: config.py:12 (`SECRET_KEY = os.environ.get("SECRET_KEY", secrets.token_hex(32))`)
 
@@ -148,9 +150,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: config.py – `SECRET_KEY` z env `_ENV_SECRET_KEY`, nový příznak `SECRET_KEY_IS_PERSISTENT`; app.py – `warn_if_unstable_secret_key()` zaloguje ERROR při nestabilním klíči (produkce bez env SECRET_KEY). README doplněno o nastavení SECRET_KEY i GITHUB_WEBHOOK_SECRET. Ověřeno 2 novými testy v test_webhook.py (celkem 7).
 
-11. [] Retence automatických záloh (P2, typ: chybějící funkce)
+11. [x] Retence automatických záloh (P2, typ: chybějící funkce)
 
     Soubor/funkce: services/main_service.py:100–105 (`save_time_entry` → `create_backup` „before_entry"); services/phase2_services.py:117–127 (`create_backup`)
 
@@ -162,9 +164,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: services/phase2_services.py – nová `prune_backups(backup_dir, keep=50, reason="before_entry")` (maže nejstarší `*_before_entry*` nad limit). Voláno z `save_time_entry` (main_service) po `create_backup` a z route `backups` (create) v blueprints/reports.py. Test přidán do test_phase2.py.
 
-12. [] Přidat CI pipeline (pytest + flake8) (P2, typ: chybějící funkce)
+12. [x] Přidat CI pipeline (pytest + flake8) (P2, typ: chybějící funkce)
 
     Soubor/funkce: chybí `.github/workflows/` (není v repu); pytest.ini, setup.cfg existují
 
@@ -176,9 +178,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: 1, 14
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: Nový `.github/workflows/ci.yml` – Python 3.12, `pip install -r requirements.txt`, `python -m flake8`, `python -m pytest -q`; spouští se na push i PR do main. Lokálně ověřeno stejnými příkazy (flake8 0 varování, 115 passed).
 
-13. [] Sjednotit duplicitní načítání dynamické konfigurace (P3, typ: vylepšení)
+13. [x] Sjednotit duplicitní načítání dynamické konfigurace (P3, typ: vylepšení)
 
     Soubor/funkce: hodiny2025_manager.py:88–100 (`_load_dynamic_config`, `_get_cell_coordinates`, `_sheet_matches`) vs. services/excel_config_service.py:27–96
 
@@ -190,9 +192,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: hodiny2025_manager.py – `_get_cell_coordinates` deleguje na `services.excel_config_service.get_configured_cells(..., dynamic_rule="monthly_hod")`; vlastní `_load_dynamic_config`/`_sheet_matches` smazány; `_sheet_matches` v service rozšířena o parametr `dynamic_rule`. Odstraněny nepoužité importy (`json`, `coordinate_to_tuple`). Testy prošly.
 
-14. [] Vyčistit flake8 varování (39× hodiny2025_manager, drobnosti v testech) (P3, typ: vylepšení)
+14. [x] Vyčistit flake8 varování (39× hodiny2025_manager, drobnosti v testech) (P3, typ: vylepšení)
 
     Soubor/funkce: hodiny2025_manager.py (E221/E241/E128/E501/W293, F841 `last_row` ř. 223), test_turnus_routes.py:51 (F841), test_turnus_service.py:4,7 (F401), blueprints/reports.py:117 (E501), zalohy_manager.py, services/zalohy_history_service.py, services/turnus_service.py, services/main_service.py, services/excel_view_service.py, services/phase2_services.py
 
@@ -204,9 +206,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: `black --line-length 120 hodiny2025_manager.py` + ruční opravy E501/W293/W391/E302/F841/F401 v app.py, blueprints/reports.py, services (excel_view_service, excel_week_service, turnus_service, zalohy_history_service, phase2_services), zalohy_manager.py a testech. `python -m flake8` = 0 varování, `python -m pytest -q` projde.
 
-15. [] EmployeeManager: sdělit důvod odmítnutí a odstranit nepoužitý validační regex (P3, typ: chyba funkce)
+15. [x] EmployeeManager: sdělit důvod odmítnutí a odstranit nepoužitý validační regex (P3, typ: chyba funkce)
 
     Soubor/funkce: employee_management.py:97–112 (`pridat_zamestnance`, `_validate_employee_name`); config.py:45 (`EMPLOYEE_NAME_VALIDATION_REGEX`)
 
@@ -218,9 +220,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: employee_management.py – `pridat_zamestnance` bez try/except: duplicita → `ValueError("Zaměstnanec '...' už v evidenci existuje.")`, neplatné jméno → `ValueError("Neplatné jméno zaměstnance. Jméno musí mít 2–100 znaků bez číslic.")`; `_validate_employee_name` používá `re.fullmatch(Config.EMPLOYEE_NAME_VALIDATION_REGEX, ...)` doplněný o explicitní kontrolu číslic (regex `\w` je zahrnuje, proto by "Jan2" jinak prošel). blueprints/employees.py – flash success při přidání, ValueError zachycen v blueprintu. Nové testy v test_employee_management.py (celkem 6).
 
-16. [] Opravit rozbitý odkaz v README (P3, typ: vylepšení)
+16. [x] Opravit rozbitý odkaz v README (P3, typ: vylepšení)
 
     Soubor/funkce: README.md (odkaz na AUTORITATIVNI_SABLONA_HODINY_CAP.md s absolutní cestou `/home/cowley/Dokumenty/projekty/hodiny/...`)
 
@@ -232,4 +234,4 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Závislosti: žádné
 
-    Poznámka po dokončení:
+    Poznámka po dokončení: README.md – odkaz na AUTORITATIVNI_SABLONA_HODINY_CAP.md změněn na relativní cestu.

@@ -5,7 +5,9 @@ import hashlib
 import hmac
 import os
 import subprocess
+import time
 from importlib import import_module
+from threading import Lock
 
 from api_endpoints import api_bp
 from blueprints.auth import auth_bp
@@ -40,10 +42,50 @@ url_for = _flask.url_for
 
 logger = setup_logger("app")
 
+
+def warn_if_unstable_secret_key():
+    """V produkci upozorní, pokud SECRET_KEY není trvalý (session po restartu neplatí)."""
+    if Config.IS_PYTHONANYWHERE and not Config.SECRET_KEY_IS_PERSISTENT:
+        logger.error(
+            "Produkce běží bez trvalého SECRET_KEY – session a CSRF tokeny budou "
+            "po restartu workerů neplatné. Nastavte proměnnou prostředí SECRET_KEY."
+        )
+
+
 app = Flask(__name__)
 app.secret_key = Config.SECRET_KEY
 Config.init_app(app)
 app.jinja_env.globals["csrf_token"] = csrf_token
+
+warn_if_unstable_secret_key()
+
+
+_shared_managers = {}
+_shared_managers_lock = Lock()
+_last_cleanup_time = 0.0
+
+
+def _get_shared_excel_managers():
+    """Jedna instance Excel manažerů na cestu excel/ (ne nové per request)."""
+    key = str(Config.EXCEL_BASE_PATH)
+    with _shared_managers_lock:
+        managers = _shared_managers.get(key)
+        if managers is None:
+            hodiny2025_manager = Hodiny2025Manager(Config.EXCEL_BASE_PATH)
+            excel_manager = ExcelManager(Config.EXCEL_BASE_PATH, hodiny2025_manager=hodiny2025_manager)
+            zalohy_manager = ZalohyManager(Config.EXCEL_BASE_PATH, excel_manager=excel_manager)
+            managers = (hodiny2025_manager, excel_manager, zalohy_manager)
+            _shared_managers[key] = managers
+    return managers
+
+
+def _run_cleanup_old_data_if_due():
+    """cleanup_old_data jen jednou za 5 minut, ne při každém requestu."""
+    global _last_cleanup_time
+    now = time.time()
+    if now - _last_cleanup_time >= 300:
+        _last_cleanup_time = now
+        cleanup_old_data()
 
 
 @app.before_request
@@ -75,29 +117,28 @@ def before_request_handler():
                 if not request.path.startswith("/api/")
                 else ({"success": False, "error": "Přihlášení je vyžadováno."}, 401)
             )
-    session["settings"] = load_app_settings()
+    settings = load_app_settings()
+    if session.get("settings") != settings:
+        session["settings"] = settings
     g.employee_manager = EmployeeManager(
         Config.DATA_PATH,
-        preferred_employee_name=session["settings"].get("preferred_employee_name", ""),
+        preferred_employee_name=settings.get("preferred_employee_name", ""),
     )
-    g.hodiny2025_manager = Hodiny2025Manager(Config.EXCEL_BASE_PATH)
-    g.excel_manager = ExcelManager(Config.EXCEL_BASE_PATH, hodiny2025_manager=g.hodiny2025_manager)
-    g.zalohy_manager = ZalohyManager(Config.EXCEL_BASE_PATH, excel_manager=g.excel_manager)
+    g.hodiny2025_manager, g.excel_manager, g.zalohy_manager = _get_shared_excel_managers()
     active_turnus = get_active_turnus()
     if active_turnus:
-        g.excel_manager.update_project_info(
-            active_turnus.get("name", ""),
-            active_turnus.get("start_date", ""),
-            active_turnus.get("end_date", "") or "",
-        )
+        desired_project_name = active_turnus.get("name", "")
+        desired_start = active_turnus.get("start_date", "")
+        desired_end = active_turnus.get("end_date", "") or ""
     else:
-        g.excel_manager.update_project_info(
-            session["settings"].get("project_info", {}).get("name", ""),
-            session["settings"].get("project_info", {}).get("start_date", ""),
-            session["settings"].get("project_info", {}).get("end_date", ""),
-        )
+        project_info = settings.get("project_info", {})
+        desired_project_name = project_info.get("name", "")
+        desired_start = project_info.get("start_date", "")
+        desired_end = project_info.get("end_date", "")
+    if g.excel_manager.current_project_name != (desired_project_name or None):
+        g.excel_manager.update_project_info(desired_project_name, desired_start, desired_end)
 
-    cleanup_old_data()
+    _run_cleanup_old_data_if_due()
 
 
 app.register_blueprint(api_bp)

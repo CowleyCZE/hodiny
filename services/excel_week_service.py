@@ -93,7 +93,9 @@ def get_or_create_weekly_file(base_path, active_file_path, week_number, project_
             logger.info("Vytvořen týdenní soubor %s zkopírováním ze šablony %s", weekly_filename, active_file_path.name)
 
             # Přidej do nového souboru listy z předchozích týdnů od začátku projektu
-            _merge_previous_week_sheets(base_path, active_file_path.stem, weekly_file_path, week_number, project_start_date)
+            _merge_previous_week_sheets(
+                base_path, active_file_path.stem, weekly_file_path, week_number, project_start_date
+            )
 
     return weekly_file_path
 

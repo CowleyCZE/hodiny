@@ -147,7 +147,7 @@ class ZalohyManager:
         try:
             self._validate_inputs(employee_name, amount, currency, date)
             old_amount = float(old_record["amount"]) if old_record and "amount" in old_record else None
-            
+
             # 1. Zápis do hlavního souboru (Hodiny_Cap.xlsx)
             if self.excel_manager is not None:
                 with EXCEL_FILES_LOCK, self.excel_manager.workbook(self.active_filename) as cached_workbook:
@@ -157,7 +157,9 @@ class ZalohyManager:
             else:
                 with EXCEL_FILES_LOCK:
                     workbook = self._get_active_workbook(read_only=False)
-                    self._write_advance_to_sheet(workbook, employee_name, amount, currency, option, date, old_amount=old_amount)
+                    self._write_advance_to_sheet(
+                        workbook, employee_name, amount, currency, option, date, old_amount=old_amount
+                    )
                     self._save_workbook(workbook)
                     workbook.close()
                     workbook = None
@@ -166,7 +168,7 @@ class ZalohyManager:
             try:
                 date_obj = datetime.strptime(date, "%Y-%m-%d")
                 week_number = date_obj.isocalendar().week
-                
+
                 possible_weekly_files = [
                     self.base_path / f"Hodiny_Cap_Tyden_{week_number}.xlsx",
                     self.base_path / f"Hodiny_Cap_Tyden{week_number}.xlsx",
@@ -177,12 +179,16 @@ class ZalohyManager:
                         try:
                             if self.excel_manager is not None:
                                 with EXCEL_FILES_LOCK, self.excel_manager.workbook(w_file.name) as wb_w:
-                                    if self._write_advance_to_sheet(wb_w, employee_name, amount, currency, option, date, old_amount=old_amount):
+                                    if self._write_advance_to_sheet(
+                                        wb_w, employee_name, amount, currency, option, date, old_amount=old_amount
+                                    ):
                                         logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
                             else:
                                 with EXCEL_FILES_LOCK:
                                     wb_w = load_workbook(filename=w_file, read_only=False)
-                                    if self._write_advance_to_sheet(wb_w, employee_name, amount, currency, option, date, old_amount=old_amount):
+                                    if self._write_advance_to_sheet(
+                                        wb_w, employee_name, amount, currency, option, date, old_amount=old_amount
+                                    ):
                                         wb_w.save(w_file)
                                         logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
                                     wb_w.close()

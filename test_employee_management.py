@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from employee_management import EmployeeManager
 
 
@@ -72,3 +74,18 @@ def test_rename_preferred_employee_updates_name(tmp_path):
     assert manager.upravit_zamestnance_podle_jmena("Jan Stary", "Jan Novy") is True
     assert manager.preferred_employee_name == "Jan Novy"
     assert manager.get_vybrani_zamestnanci()[0] == "Jan Novy"
+
+
+def test_pridani_zamestnance_s_cislici_vraci_konkretni_hlasku(tmp_path):
+    manager = EmployeeManager(tmp_path)
+
+    with pytest.raises(ValueError, match="Neplatné jméno zaměstnance"):
+        manager.pridat_zamestnance("Jan2")
+
+
+def test_duplicitni_zamestnanec_vraci_konkretni_hlasku(tmp_path):
+    manager = EmployeeManager(tmp_path)
+    assert manager.pridat_zamestnance("Jan Test") is True
+
+    with pytest.raises(ValueError, match="už v evidenci existuje"):
+        manager.pridat_zamestnance("Jan Test")

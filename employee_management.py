@@ -4,8 +4,10 @@ Odděleno od Excel logiky – perzistence do JSON souboru `employee_config.json`
 """
 
 import json
+import re
 from pathlib import Path
 
+from config import Config
 from utils.logger import setup_logger
 
 logger = setup_logger("employee_management")
@@ -72,10 +74,11 @@ class EmployeeManager:
             self.zamestnanci, self.vybrani_zamestnanci, self.neaktivni_zamestnanci = [], [], set()
 
     def _validate_employee_name(self, name):
-        """Trim + základní validace délky a absence číslic."""
+        """Trim + validace délky a povolených znaků dle Config.EMPLOYEE_NAME_VALIDATION_REGEX."""
         name = name.strip()
-        if not (2 <= len(name) <= 100) or any(char.isdigit() for char in name):
-            raise ValueError("Neplatné jméno zaměstnance.")
+        valid_chars = re.fullmatch(Config.EMPLOYEE_NAME_VALIDATION_REGEX, name)
+        if not (2 <= len(name) <= 100) or any(ch.isdigit() for ch in name) or not valid_chars:
+            raise ValueError("Neplatné jméno zaměstnance. Jméno musí mít 2–100 znaků bez číslic.")
         return name
 
     def save_config(self):
@@ -100,18 +103,15 @@ class EmployeeManager:
             return False
 
     def pridat_zamestnance(self, zamestnanec):
-        try:
-            zamestnanec = self._validate_employee_name(zamestnanec)
-            if zamestnanec not in self.zamestnanci:
-                self.zamestnanci.append(zamestnanec)
-                if zamestnanec == self.preferred_employee_name:
-                    self.vybrani_zamestnanci.append(zamestnanec)
-                self.save_config()
-                return True
-            return False
-        except ValueError as e:
-            logger.error(e)
-            return False
+        """Přidá zaměstnance; při neplatném jménu nebo duplicitě vyhodí ValueError s důvodem."""
+        zamestnanec = self._validate_employee_name(zamestnanec)
+        if zamestnanec in self.zamestnanci:
+            raise ValueError(f"Zaměstnanec '{zamestnanec}' už v evidenci existuje.")
+        self.zamestnanci.append(zamestnanec)
+        if zamestnanec == self.preferred_employee_name:
+            self.vybrani_zamestnanci.append(zamestnanec)
+        self.save_config()
+        return True
 
     def pridat_vybraneho_zamestnance(self, zamestnanec):
         if zamestnanec in self.zamestnanci and zamestnanec not in self.vybrani_zamestnanci:

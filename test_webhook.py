@@ -61,3 +61,23 @@ def test_webhook_podpis_pro_jiny_secret_vraci_403(client, monkeypatch):
     }
     response = client.post("/webhook/github", data=body, headers=headers)
     assert response.status_code == 403
+
+
+def test_produkcni_varovani_pri_chabejicim_secret_key(caplog, monkeypatch):
+    from app import warn_if_unstable_secret_key
+    from config import Config
+
+    monkeypatch.setattr(Config, "IS_PYTHONANYWHERE", True)
+    monkeypatch.setattr(Config, "SECRET_KEY_IS_PERSISTENT", False)
+    warn_if_unstable_secret_key()
+    assert any("trvalého SECRET_KEY" in record.message for record in caplog.records)
+
+
+def test_dev_bez_varovani_pri_nahodnem_secret_key(caplog, monkeypatch):
+    from app import warn_if_unstable_secret_key
+    from config import Config
+
+    monkeypatch.setattr(Config, "IS_PYTHONANYWHERE", False)
+    monkeypatch.setattr(Config, "SECRET_KEY_IS_PERSISTENT", False)
+    warn_if_unstable_secret_key()
+    assert not any("trvalého SECRET_KEY" in record.message for record in caplog.records)

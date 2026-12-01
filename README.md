@@ -58,7 +58,7 @@ Kompletní webová aplikace ve Flasku pro evidenci pracovní doby do Excelu, spr
   - čisté hodiny (po odečtení pauzy) k řádku zaměstnance do prvního sloupce páru daného dne (`B/D/F/H/J/L/N`)
 - Zálohy: list „Zálohy“, volby v buňkách B80/D80/F80/H80 (popisky možností), hodnoty po zaměstnancích ve sloupcích B..I, datum do sloupce Z
 
-Podrobné mapování a pravidla zápisu jsou v [AUTORITATIVNI_SABLONA_HODINY_CAP.md](/home/cowley/Dokumenty/projekty/hodiny/AUTORITATIVNI_SABLONA_HODINY_CAP.md).
+Podrobné mapování a pravidla zápisu jsou v [AUTORITATIVNI_SABLONA_HODINY_CAP.md](AUTORITATIVNI_SABLONA_HODINY_CAP.md).
 
 ## Webové rozhraní (routy)
 
@@ -159,7 +159,10 @@ Adresáře data/, excel/ a logs/ se vytvoří automaticky. Při prvním běhu se
 
 ## Konfigurace (proměnné prostředí)
 
-- SECRET_KEY – tajný klíč Flasku (jinak se vygeneruje)
+- SECRET_KEY – tajný klíč Flasku (jinak se vygeneruje náhodně při startu)
+- GITHUB_WEBHOOK_SECRET – tajný token pro podpis GitHub webhooku (`/webhook/github`; bez něj endpoint vrací 503)
+
+Poznámka k produkci: na PythonAnywhere vždy nastavte trvalý `SECRET_KEY` (Web → Environment variables); bez něj se klíč generuje náhodně při startu a session/CSRF tokeny po restartu workerů neplatí (občasné chyby 400 „Neplatný CSRF token“, odhlášení uživatelů). Aplikace to v logu jasně signalizuje.
 - HODINY_BASE_DIR – kořen projektu (default: aktuální složka)
 - HODINY_DATA_PATH – cesta k data/ (default: BASE_DIR/data)
 - HODINY_EXCEL_PATH – cesta k excel/ (default: BASE_DIR/excel)

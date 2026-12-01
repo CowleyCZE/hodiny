@@ -131,4 +131,3 @@ def test_copy_worksheet_deep_preserves_formatting_and_dimensions():
     assert "A1:C2" in [str(r) for r in cloned_ws.merged_cells.ranges]
     assert cloned_ws.column_dimensions["A"].width == 30.5
     assert cloned_ws.freeze_panes == "B3"
-

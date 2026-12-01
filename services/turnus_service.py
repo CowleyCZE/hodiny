@@ -266,7 +266,10 @@ def close_turnus(turnus_id=None, end_date=None, filepath=None, excel_path=None, 
             archive_filename = f"Turnus_{safe_name}_{target['start_date']}_{end_date}.xlsx"
             archive_full_path = target_backup_dir / archive_filename
             shutil.copy2(source_excel, archive_full_path)
-            archive_rel_path = str(archive_full_path.relative_to(Config.BASE_DIR)) if archive_full_path.is_relative_to(Config.BASE_DIR) else str(archive_full_path)
+            if archive_full_path.is_relative_to(Config.BASE_DIR):
+                archive_rel_path = str(archive_full_path.relative_to(Config.BASE_DIR))
+            else:
+                archive_rel_path = str(archive_full_path)
             logger.info("Vytvořena archivní kopie turnusu: %s", archive_full_path)
         except Exception as exc:
             logger.warning("Nepodařilo se vytvořit archivní kopii Excelu: %s", exc)

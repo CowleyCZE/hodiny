@@ -1,17 +1,13 @@
 """Jednotkové testy pro turnus_service."""
 
 import json
-from pathlib import Path
+
 import pytest
 
 from services.turnus_service import (
     close_turnus,
     create_turnus,
     get_active_turnus,
-    get_all_turnusy,
-    get_turnus_by_id,
-    load_turnus_data,
-    save_turnus_data,
     validate_date_for_entry,
 )
 

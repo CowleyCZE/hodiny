@@ -161,6 +161,28 @@ def create_week_sheet_from_template(workbook, sheet_name):
             workbook.create_sheet(sheet_name)
 
 
+def _merge_project_name(sheet, row_index, column_index, project_name):
+    """Přidá název projektu do buňky I4 bez duplicit, oddělený ", ".
+
+    V jednom týdnu může být více projektů – existující obsah se zachová,
+    nový název se přidá jen pokud v buňce ještě není.
+    """
+    cell = sheet.cell(row=row_index, column=column_index)
+    if isinstance(cell, MergedCell):
+        return
+
+    existing = str(cell.value or "").strip()
+    if not existing:
+        cell.value = project_name
+        return
+
+    current_names = [name.strip() for name in existing.split(",") if name.strip()]
+    if any(name.lower() == project_name.lower() for name in current_names):
+        return
+
+    cell.value = f"{existing}, {project_name}"
+
+
 def write_time_entry_to_sheet(
     sheet,
     sheet_name,
@@ -246,7 +268,7 @@ def write_time_entry_to_sheet(
             # Pokud je cílová buňka I4 nebo vedlejší hodnota, zapíšeme čistý název projektu,
             # jinak pro B4 formátovaný popisek.
             if (project_row, project_col) == (4, 9) or project_col > 2:
-                _write_sheet_cell(sheet, project_row, project_col, current_project_name)
+                _merge_project_name(sheet, project_row, project_col, current_project_name)
             else:
                 _write_sheet_cell(sheet, project_row, project_col, f"NÁZEV PROJEKTU : {current_project_name}")
 

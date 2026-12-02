@@ -157,6 +157,7 @@ def save_time_entry(
     employees,
     is_free_day,
     work_description="",
+    project_name="",
     validate_turnus=True,
 ):
     """Zapíše pracovní dobu nebo volný den do všech relevantních workbooků."""
@@ -210,7 +211,8 @@ def save_time_entry(
         raise ValueError("Pracovní doba je neobvykle dlouhá.")
 
     success = excel_manager.ulozit_pracovni_dobu(
-        date, start_time, end_time, lunch_duration, employees, work_description=work_description
+        date, start_time, end_time, lunch_duration, employees, work_description=work_description,
+        project_name=project_name,
     )
     if not success:
         raise IOError("Nepodařilo se uložit pracovní dobu do Excel souboru.")

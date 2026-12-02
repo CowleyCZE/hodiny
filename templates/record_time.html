@@ -90,6 +90,16 @@
                 </div>
 
                 <div class="form-group">
+                    <label for="project_name" class="form-label-modern">Název projektu</label>
+                    <input type="text" id="project_name" name="project_name"
+                        value="{{ project_name }}" class="form-control-modern"
+                        placeholder="Projekt, na kterém se v tento týden pracovalo">
+                    <small class="text-muted">
+                        Předvyplněn poslední použitý projekt; další projekt se přidá k existujícímu obsahu v listu týdne (I4).
+                    </small>
+                </div>
+
+                <div class="form-group">
                     <label for="work_description">Popis práce:</label>
                     <textarea id="work_description" name="work_description" rows="3"
                               placeholder="Podrobný popis vykonané práce pro AI klasifikaci"></textarea>

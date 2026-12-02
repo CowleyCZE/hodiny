@@ -89,6 +89,7 @@ class Config:
             },
             "last_archived_week": 0,
             "advance_options": ["", ""],
+            "last_project_name": "",
         }
 
     @classmethod

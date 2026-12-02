@@ -54,6 +54,7 @@ def test_save_time_entry_does_not_double_write_hodiny2025_on_success(monkeypatch
         "0.5",
         ["Test Zamestnanec"],
         work_description="",
+        project_name="",
     )
     hodiny2025_manager.zapis_pracovni_doby.assert_not_called()
 
@@ -84,6 +85,7 @@ def test_save_time_entry_passes_work_description_to_excel(monkeypatch):
         "0.5",
         ["Test Zamestnanec"],
         work_description="Práce na rozvaděči",
+        project_name="",
     )
 
 

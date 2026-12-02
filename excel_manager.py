@@ -192,6 +192,7 @@ class ExcelManager:
         employees,
         work_description="",
         category="",
+        project_name="",
     ):
         """Zapíše pracovní dobu do turnusového souboru (jeden soubor na celý turnus)."""
         target_filename = self._resolve_target_filename()
@@ -223,7 +224,7 @@ class ExcelManager:
                         lunch_duration_str,
                         employees,
                         self._get_cell_coordinates,
-                        self.current_project_name,
+                        project_name or self.current_project_name,
                         work_description=work_description,
                         category=category,
                         week_number=week_number,

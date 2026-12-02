@@ -25,10 +25,10 @@ def isolated_client(tmp_path, monkeypatch):
     weekly_sheet = workbook.active
     weekly_sheet.title = Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME
     advances_sheet = workbook.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
-    advances_sheet["B80"] = Config.DEFAULT_ADVANCE_OPTION_1
-    advances_sheet["D80"] = Config.DEFAULT_ADVANCE_OPTION_2
-    advances_sheet["F80"] = Config.DEFAULT_ADVANCE_OPTION_3
-    advances_sheet["H80"] = Config.DEFAULT_ADVANCE_OPTION_4
+    advances_sheet["B6"] = Config.DEFAULT_ADVANCE_OPTION_1
+    advances_sheet["D6"] = Config.DEFAULT_ADVANCE_OPTION_2
+    advances_sheet["F6"] = Config.DEFAULT_ADVANCE_OPTION_3
+    advances_sheet["H6"] = Config.DEFAULT_ADVANCE_OPTION_4
     workbook.save(template_path)
 
     app.config["TESTING"] = True

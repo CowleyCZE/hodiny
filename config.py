@@ -109,10 +109,10 @@ class Config:
                     wb = Workbook()
                     wb.create_sheet(cls.EXCEL_WEEK_SHEET_TEMPLATE_NAME)
                     zalohy_sheet = wb.create_sheet(cls.EXCEL_ADVANCES_SHEET_NAME)
-                    zalohy_sheet["B80"] = cls.DEFAULT_ADVANCE_OPTION_1
-                    zalohy_sheet["D80"] = cls.DEFAULT_ADVANCE_OPTION_2
-                    zalohy_sheet["F80"] = cls.DEFAULT_ADVANCE_OPTION_3
-                    zalohy_sheet["H80"] = cls.DEFAULT_ADVANCE_OPTION_4
+                    zalohy_sheet["B6"] = cls.DEFAULT_ADVANCE_OPTION_1
+                    zalohy_sheet["D6"] = cls.DEFAULT_ADVANCE_OPTION_2
+                    zalohy_sheet["F6"] = cls.DEFAULT_ADVANCE_OPTION_3
+                    zalohy_sheet["H6"] = cls.DEFAULT_ADVANCE_OPTION_4
                     if "Sheet" in wb.sheetnames:
                         wb.remove(wb["Sheet"])
                     wb.save(template_path)

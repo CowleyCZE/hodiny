@@ -41,6 +41,14 @@ CZECH_MONTHS = (
 )
 
 
+def _parse_amount(raw):
+    """Parses amount from form; throws ValueError with an understandable message."""
+    try:
+        return float(str(raw).replace(",", "."))
+    except (TypeError, ValueError) as error:
+        raise ValueError("Částka musí být číslo (např. 150,50).") from error
+
+
 @reports_bp.route("/zalohy", methods=["GET", "POST"])
 def zalohy():
     """Správa záloh, výdajů a výběrů z bankomatu (příjmů)."""
@@ -64,15 +72,14 @@ def zalohy():
 
             if form_type == "vydaj":
                 old_record = get_record_by_id(Config.AUDIT_LOG_PATH, "vydaj", record_id) if record_id else None
-                category = form["expense_category"]
-                amount = float(form["expense_amount"].replace(",", "."))
-                currency = form["expense_currency"]
-                payment_method = form["expense_payment_method"]
+                category = form.get("expense_category", "").strip()
+                amount = _parse_amount(form.get("expense_amount"))
+                currency = form.get("expense_currency", "EUR")
+                payment_method = form.get("expense_payment_method", "Hotově")
                 description = form.get("expense_description", "")
-                date_str = form["expense_date"]
+                date_str = form.get("expense_date", "")
 
-                from hodiny2025_manager import Hodiny2025Manager
-                hodiny_mgr = Hodiny2025Manager(g.zalohy_manager.base_path)
+                hodiny_mgr = g.hodiny2025_manager
                 hodiny_mgr.zapis_vydaje(
                     category=category,
                     amount=amount,
@@ -92,15 +99,14 @@ def zalohy():
 
             elif form_type == "prijem":
                 old_record = get_record_by_id(Config.AUDIT_LOG_PATH, "prijem", record_id) if record_id else None
-                amount = float(form["prijem_amount"].replace(",", "."))
-                currency = form["prijem_currency"]
-                date_str = form["prijem_date"]
+                amount = _parse_amount(form.get("prijem_amount"))
+                currency = form.get("prijem_currency", "EUR")
+                date_str = form.get("prijem_date", "")
                 source = form.get("prijem_source", "Bankomat")  # Bankomat / V kanceláři / Od kolegy
                 colleague = form.get("prijem_colleague", "") if source == "Od kolegy" else ""
                 description = f"Příjem – {source}" + (f" ({colleague})" if colleague else "")
 
-                from hodiny2025_manager import Hodiny2025Manager
-                hodiny_mgr = Hodiny2025Manager(g.zalohy_manager.base_path)
+                hodiny_mgr = g.hodiny2025_manager
                 hodiny_mgr.zapis_vydaje(
                     category="Bankomat" if source == "Bankomat" else "Příjem",
                     amount=amount,
@@ -123,11 +129,11 @@ def zalohy():
 
             else:  # zaloha
                 old_record = get_record_by_id(Config.AUDIT_LOG_PATH, "zaloha", record_id) if record_id else None
-                amount = float(form["amount"].replace(",", "."))
-                employee_name = form["employee_name"]
-                currency = form["currency"]
-                option = form["option"]
-                date_str = form["date"]
+                amount = _parse_amount(form.get("amount"))
+                employee_name = form.get("employee_name", "").strip()
+                currency = form.get("currency", "EUR")
+                option = form.get("option", "")
+                date_str = form.get("date", "")
                 g.zalohy_manager.add_or_update_employee_advance(
                     employee_name, amount, currency, option, date_str, old_record=old_record
                 )
@@ -146,6 +152,14 @@ def zalohy():
         records = load_records(Config.AUDIT_LOG_PATH, section)
         return [{"label": label_for_record(section, r), "data": r} for r in records]
 
+    advance_history = load_records(Config.AUDIT_LOG_PATH, "zaloha")
+    filter_query = request.args.get("filter_employee", "").strip()
+    if filter_query.lower():
+        needle = filter_query.lower()
+        advance_history = [
+            record for record in advance_history if needle in str(record.get("employee_name", "")).lower()
+        ]
+
     return render_template(
         "zalohy.html",
         employees=g.employee_manager.get_employee_names(),
@@ -154,6 +168,8 @@ def zalohy():
         zaloha_history=_history("zaloha"),
         vydaj_history=_history("vydaj"),
         prijem_history=_history("prijem"),
+        advance_history=advance_history,
+        filter_employee=filter_query,
     )
 
 
@@ -228,7 +244,12 @@ def export_pdf():
 @reports_bp.route("/statistics")
 def statistics():
     """Zobrazí detailní statistiky vybraného měsíce."""
-    month, year, employees = _report_filters()
+    try:
+        month, year, employees = _report_filters()
+        dt.date(year, month, 1)
+    except (TypeError, ValueError):
+        flash("Neplatný měsíc nebo rok.", "error")
+        return redirect(url_for("reports.statistics"))
     report = g.excel_manager.generate_monthly_report(month, year, employees)
     daily = g.excel_manager.generate_calendar_data(month, year, employees)
     return render_template(

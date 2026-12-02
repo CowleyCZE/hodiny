@@ -1,4 +1,7 @@
+import json
 from pathlib import Path
+
+from config import Config
 
 from services.settings_service import (
     load_app_settings,
@@ -68,3 +71,29 @@ def test_invalid_dynamic_config_payload_is_rejected(tmp_path):
 
     assert saved is False
     assert load_dynamic_config(config_path) == {}
+
+
+def test_settings_cache_bez_nastaveni_path_je_nezavisla_na_souboru(tmp_path, monkeypatch):
+    from services import settings_service
+
+    settings_path = tmp_path / "settings.json"
+    settings = Config.get_default_settings()
+    settings["start_time"] = "08:00"
+    settings_path.write_text(json.dumps(settings), encoding="utf-8")
+
+    monkeypatch.setattr(Config, "SETTINGS_FILE_PATH", settings_path)
+    settings_service.invalidate_settings_cache()
+
+    first = settings_service.load_app_settings()
+    assert first["start_time"] == "08:00"
+
+    changed = dict(first)
+    changed["start_time"] = "09:00"
+    settings_path.write_text(json.dumps(changed), encoding="utf-8")
+    cached = settings_service.load_app_settings()
+    assert cached["start_time"] == "08:00"  # v ramci TTL vraci cache
+
+    settings_service.save_app_settings(changed, settings_path=None)
+    fresh = settings_service.load_app_settings()
+    assert fresh["start_time"] == "09:00"  # zapis invaliduje cache
+    settings_service.invalidate_settings_cache()

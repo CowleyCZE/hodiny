@@ -31,7 +31,11 @@ def download_file():
 
 @excel_bp.route("/download/<path:filename>")
 def download_specific_file(filename):
-    """Stáhne specifický soubor z upload složky."""
+    """Stáhne specifický Excel soubor z upload složky (jen .xlsx, ne metadata/temp)."""
+    if not filename.lower().endswith(".xlsx") or filename.startswith("~") or ".tmp" in filename.lower():
+        logger.warning("Odmítnut pokus o stažení neoprávněného souboru: %s", filename)
+        flash("Tento soubor není povoleno stáhnout.", "error")
+        return redirect(url_for("excel.excel_viewer"))
     try:
         return send_from_directory(g.excel_manager.base_path, filename, as_attachment=True)
     except FileNotFoundError:

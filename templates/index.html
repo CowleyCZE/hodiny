@@ -288,7 +288,7 @@
 
             <section class="voice-control mt-4">
                 <button id="voice-button" class="btn-modern w-100 btn-outline-primary"
-                    style="border: 1px solid var(--text-accent);">
+                    style="border: 1px solid var(--text-accent);" title="Klávesová zkratka: Ctrl+Shift+H">
                     🎤 Hlasové ovládání
                 </button>
                 <div id="voice-result" class="mt-2 small text-center text-muted"></div>
@@ -386,14 +386,17 @@
                     if (!result.success) throw new Error(result.error);
                     if (result.action === 'arrival') document.getElementById('quick-start').value = result.time;
                     if (result.action === 'departure') document.getElementById('quick-end').value = result.time;
-                    if (result.action === 'break_start') localStorage.setItem('hodiny_break_start', result.time);
+                    if (result.action === 'break_start') localStorage.setItem('hodiny_break_start', JSON.stringify({date: result.date, time: result.time}));
                     if (result.action === 'break_end') {
-                        const breakStart = localStorage.getItem('hodiny_break_start');
-                        if (breakStart) {
-                            const [sh, sm] = breakStart.split(':').map(Number);
-                            const [eh, em] = result.time.split(':').map(Number);
-                            const duration = Math.max(0, ((eh * 60 + em) - (sh * 60 + sm)) / 60);
-                            document.getElementById('quick-lunch').value = Math.min(4, duration).toFixed(2);
+                        const breakStartRaw = localStorage.getItem('hodiny_break_start');
+                        if (breakStartRaw) {
+                            try {
+                                const breakStart = JSON.parse(breakStartRaw);
+                                const startAt = new Date(breakStart.date + 'T' + breakStart.time);
+                                const endAt = new Date(result.date + 'T' + result.time);
+                                const duration = Math.max(0, (endAt - startAt) / 3600000);
+                                document.getElementById('quick-lunch').value = Math.min(4, duration).toFixed(2);
+                            } catch (_) { /* poškozená data – ignoruj */ }
                             localStorage.removeItem('hodiny_break_start');
                         }
                     }
@@ -420,6 +423,12 @@
 
         quickForm.addEventListener('submit', async function (e) {
             e.preventDefault();
+
+            // Ochrana proti dvojitému odeslání (double-submit)
+            if (submitBtn.disabled) {
+                return;
+            }
+            submitBtn.disabled = true;
 
             // Visual feedback - loading state
             submitBtn.classList.add('btn-loading');
@@ -451,11 +460,13 @@
                     setTimeout(() => window.location.reload(), 1000);
                 } else {
                     showToast('Chyba: ' + (result.error || 'Neznámá chyba'), 'error');
+                    submitBtn.disabled = false;
                     submitBtn.classList.remove('btn-loading');
                 }
             } catch (error) {
                 showToast('Chyba při komunikaci se serverem', 'error');
                 console.error(error);
+                submitBtn.disabled = false;
                 submitBtn.classList.remove('btn-loading');
             }
         });
@@ -475,6 +486,6 @@
     }
 </script>
 {# Připojení externích JavaScript souborů #}
-<script src="{{ url_for('static', filename='js/confirmations.js') }}"></script> {# Skripty pro potvrzovací dialogy #}
+ {# Skripty pro potvrzovací dialogy #}
 <script src="{{ url_for('static', filename='js/voice-handler.js') }}"></script> {# Skript pro hlasové ovládání #}
 {% endblock %}

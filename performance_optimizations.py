@@ -268,39 +268,6 @@ def cleanup_old_data():
         logger.error(f"Error during data cleanup: {e}")
 
 
-def get_system_performance_info() -> Dict[str, Any]:
-    """Get system performance information"""
-    try:
-        import psutil
-
-        memory_info = psutil.virtual_memory()
-        cpu_percent = psutil.cpu_percent(interval=1)
-
-        return {
-            "memory_usage_percent": memory_info.percent,
-            "memory_available_mb": memory_info.available // (1024 * 1024),
-            "cpu_usage_percent": cpu_percent,
-            "cache_size": len(app_cache.cache),
-            "performance_stats": perf_monitor.get_performance_stats(),
-        }
-    except ImportError:
-        # psutil not available
-        return {
-            "memory_usage_percent": "N/A",
-            "memory_available_mb": "N/A",
-            "cpu_usage_percent": "N/A",
-            "cache_size": len(app_cache.cache),
-            "performance_stats": perf_monitor.get_performance_stats(),
-        }
-    except Exception as e:
-        logger.error(f"Error getting system performance info: {e}")
-        return {
-            "error": str(e),
-            "cache_size": len(app_cache.cache),
-            "performance_stats": perf_monitor.get_performance_stats(),
-        }
-
-
 def invalidate_user_settings_cache(user_id: str = "default"):
     """Invalidate user settings cache when settings change"""
     cache_key = f"user_settings:{user_id}"

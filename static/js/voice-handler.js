@@ -1,4 +1,15 @@
 // static/js/voice-handler.js
+
+// Bezpečné vložení textu do DOM (ochrana proti XSS)
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 const voiceButton = document.getElementById('voice-button');
 const voiceResult = document.getElementById('voice-result');
 const loadingIndicator = document.getElementById('loading-indicator');
@@ -109,17 +120,16 @@ function sendVoiceCommandToServer(text) {
 
 // Zobrazení úspěšného výsledku zpracování serverem
 function displaySuccessResult(data) {
-    const confidence = (data.confidence * 100).toFixed(1); // Spolehlivost rozpoznání
     // Sestavení HTML pro zobrazení výsledků a entit
     voiceResult.innerHTML = `
         <div class="voice-result-success">
-            <p>Úspěšně zpracováno (spolehlivost: ${confidence}%)</p>
+            <p>Úspěšně zpracováno</p>
             <ul>
                 ${Object.entries(data.entities).map(([key, value]) => 
-                    `<li><strong>${key}:</strong> ${value === null || value === undefined ? '<em>N/A</em>' : value}</li>`).join('')}
+                    `<li><strong>${escapeHtml(key)}:</strong> ${value === null || value === undefined ? '<em>N/A</em>' : escapeHtml(value)}</li>`).join('')}
             </ul>
-            ${data.operation_result ? `<p>Výsledek operace: ${data.operation_result.message || 'Neznámá odpověď'}</p>` : ''}
-            ${data.stats ? `<p>Statistiky: ${JSON.stringify(data.stats, null, 2)}</p>` : ''}
+            ${data.operation_result ? `<p>Výsledek operace: ${escapeHtml(data.operation_result.message || 'Neznámá odpověď')}</p>` : ''}
+            ${data.stats ? `<p>Statistiky: ${escapeHtml(JSON.stringify(data.stats, null, 2))}</p>` : ''}
         </div>
     `;
 }
@@ -129,13 +139,13 @@ function displayErrorResult(data) {
     // Sestavení HTML pro zobrazení chyby
     voiceResult.innerHTML = `
         <div class="voice-result-error">
-            <p>Chyba: ${data.error || 'Neznámá chyba serveru'}</p>
+            <p>Chyba: ${escapeHtml(data.error || 'Neznámá chyba serveru')}</p>
             ${data.errors ? `
                 <ul>
-                    ${data.errors.map(error => `<li>${error}</li>`).join('')}
+                    ${data.errors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}
                 </ul>
             ` : ''}
-            ${data.original_text ? `<p>Původní text: "${data.original_text}"</p>` : ''}
+            ${data.original_text ? `<p>Původní text: "${escapeHtml(data.original_text)}"</p>` : ''}
         </div>
     `;
 }
@@ -244,8 +254,8 @@ function redirectToStatistics(entities) {
 
 // Event listener pro klávesové zkratky
 document.addEventListener('keydown', (event) => {
-    // Ctrl + Shift + V pro spuštění hlasového vstupu
-    if (event.ctrlKey && event.shiftKey && event.key === 'V') {
+    // Ctrl + Shift + H pro spuštění hlasového vstupu (Ctrl+Shift+V koliduje s "vložit jako čistý text")
+    if (event.ctrlKey && event.shiftKey && event.key === 'H') {
         event.preventDefault(); // Zabráníme výchozí akci prohlížeče pro tuto kombinaci
         if (!isListening && recognition) { // Zkontrolujeme, zda recognition existuje
             recognition.start();

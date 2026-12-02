@@ -1,11 +1,26 @@
 """Služby pro práci s runtime nastavením aplikace a dynamickou konfigurací."""
 
 import json
+import os
+import threading
+import time
 
 from config import Config
 from utils.logger import setup_logger
 
 logger = setup_logger("settings_service")
+
+# Krátká TTL cache – settings.json se nečte z disku při každém requestu.
+_SETTINGS_TTL_SECONDS = 3
+_settings_cache = {"data": None, "path": None, "loaded_at": 0.0}
+_settings_cache_lock = threading.Lock()
+
+
+def invalidate_settings_cache():
+    """Zneplatní cache nastavení (po zápisu nebo externí změně)."""
+    with _settings_cache_lock:
+        _settings_cache["data"] = None
+        _settings_cache["loaded_at"] = 0.0
 
 
 def _merge_app_settings(raw_settings):
@@ -29,8 +44,20 @@ def _merge_app_settings(raw_settings):
 
 
 def load_app_settings(settings_path=None):
-    """Načte aplikační nastavení a doplní chybějící klíče defaulty."""
+    """Načte aplikační nastavení a doplní chybějící klíče defaulty (s krátkou TTL cache)."""
     target_path = settings_path or Config.SETTINGS_FILE_PATH
+    now = time.monotonic()
+
+    with _settings_cache_lock:
+        cached = _settings_cache
+        if (
+            settings_path is None
+            and cached["data"] is not None
+            and cached["path"] == str(target_path)
+            and now - cached["loaded_at"] < _SETTINGS_TTL_SECONDS
+        ):
+            return dict(cached["data"])
+
     if not target_path.exists():
         return Config.get_default_settings()
 
@@ -41,7 +68,11 @@ def load_app_settings(settings_path=None):
         logger.error("Chyba při načítání nastavení: %s", exc, exc_info=True)
         return Config.get_default_settings()
 
-    return _merge_app_settings(raw_settings)
+    merged = _merge_app_settings(raw_settings)
+    if settings_path is None:
+        with _settings_cache_lock:
+            _settings_cache.update({"data": dict(merged), "path": str(target_path), "loaded_at": now})
+    return merged
 
 
 def save_app_settings(settings_data, settings_path=None):
@@ -51,8 +82,11 @@ def save_app_settings(settings_data, settings_path=None):
 
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "w", encoding="utf-8") as settings_file:
+        tmp_path = target_path.with_suffix(target_path.suffix + ".tmp")
+        with open(tmp_path, "w", encoding="utf-8") as settings_file:
             json.dump(normalized_settings, settings_file, indent=4, ensure_ascii=False)
+        os.replace(tmp_path, target_path)
+        invalidate_settings_cache()
         return True
     except (IOError, TypeError) as exc:
         logger.error("Chyba při ukládání nastavení: %s", exc, exc_info=True)

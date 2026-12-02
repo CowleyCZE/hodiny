@@ -32,6 +32,8 @@ class Config:
     AUDIT_LOG_PATH = Path(os.environ.get("HODINY_AUDIT_LOG_PATH", BASE_DIR / "logs" / "audit.jsonl"))
     DATABASE_PATH = Path(os.environ.get("HODINY_DATABASE_PATH", DATA_PATH / "hodiny.sqlite3"))
     AUTH_REQUIRED = os.environ.get("HODINY_AUTH_REQUIRED", "0").lower() in {"1", "true", "yes"}
+    DEPLOY_REPO_PATH = Path(os.environ.get("HODINY_DEPLOY_REPO_PATH", BASE_DIR))
+    WSGI_TOUCH_PATH = os.environ.get("HODINY_WSGI_TOUCH_PATH", "/var/www/Cowley_pythonanywhere_com_wsgi.py")
 
     SMTP_SERVER = os.environ.get("SMTP_SERVER", "smtp.gmail.com")
     SMTP_PORT = int(os.environ.get("SMTP_PORT", 465))

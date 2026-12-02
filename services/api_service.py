@@ -42,6 +42,7 @@ def create_time_entry(data, employee_manager, excel_manager, hodiny2025_manager)
         lunch_duration,
         selected_employees,
         is_free_day,
+        work_description=notes,
     )
 
     return {

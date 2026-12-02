@@ -199,8 +199,8 @@ class ZalohyManager:
 
             # 3. Synchronizace do souboru Hodiny2026.xlsx (list XXcash26)
             try:
-                from hodiny2025_manager import Hodiny2025Manager
-                hodiny_mgr = Hodiny2025Manager(self.base_path)
+                shared_hodiny_mgr = self.excel_manager.hodiny2025_manager if self.excel_manager else None
+                hodiny_mgr = shared_hodiny_mgr or self._create_hodiny_manager()
                 hodiny_mgr.zapis_vydaje(
                     category="Záloha",
                     amount=amount,
@@ -331,3 +331,9 @@ class ZalohyManager:
         finally:
             if workbook:
                 workbook.close()
+
+    def _create_hodiny_manager(self):
+        """Vytvoří Hodiny2025Manager pro tento base_path (fallback, když není sdílená instance)."""
+        from hodiny2025_manager import Hodiny2025Manager
+
+        return Hodiny2025Manager(self.base_path)

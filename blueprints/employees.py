@@ -28,9 +28,16 @@ def manage_employees():
             elif action == "edit":
                 old_name = request.form.get("old_name", "").strip()
                 new_name = request.form.get("new_name", "").strip()
-                g.employee_manager.upravit_zamestnance_podle_jmena(old_name, new_name)
+                if not g.employee_manager.upravit_zamestnance_podle_jmena(old_name, new_name):
+                    flash(f"Zaměstnanec '{old_name}' nebyl nalezen.", "warning")
+                else:
+                    flash(f"Zaměstnanec '{old_name}' byl přejmenován na '{new_name}'.", "success")
             elif action == "delete":
-                g.employee_manager.smazat_zamestnance_podle_jmena(request.form.get("employee_name", ""))
+                deleted_name = request.form.get("employee_name", "")
+                if not g.employee_manager.smazat_zamestnance_podle_jmena(deleted_name):
+                    flash(f"Zaměstnanec '{deleted_name}' nebyl nalezen.", "warning")
+                else:
+                    flash(f"Zaměstnanec '{deleted_name}' byl smazán.", "success")
             elif action == "deactivate":
                 name = request.form.get("employee_name", "")
                 g.employee_manager.deactivate_employee(name)

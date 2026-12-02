@@ -57,13 +57,32 @@ app = Flask(__name__)
 app.secret_key = Config.SECRET_KEY
 Config.init_app(app)
 app.jinja_env.globals["csrf_token"] = csrf_token
+app.jinja_env.globals["now"] = dt.datetime.now
 
 warn_if_unstable_secret_key()
 
 
 _shared_managers = {}
+_shared_employee_managers = {}
 _shared_managers_lock = Lock()
 _last_cleanup_time = 0.0
+
+
+def _get_shared_employee_manager():
+    """Jedna instance EmployeeManager na cestu data/ (ne nové per request)."""
+    key = str(Config.DATA_PATH)
+    with _shared_managers_lock:
+        manager = _shared_employee_managers.get(key)
+        if manager is None:
+            manager = EmployeeManager(Config.DATA_PATH)
+            _shared_employee_managers[key] = manager
+    return manager
+
+
+def _reset_shared_employee_managers():
+    """Zahodí sdílené EmployeeManager instancí (po obnově runtime dat z webhooku)."""
+    with _shared_managers_lock:
+        _shared_employee_managers.clear()
 
 
 def _get_shared_excel_managers():
@@ -121,10 +140,8 @@ def before_request_handler():
     settings = load_app_settings()
     if session.get("settings") != settings:
         session["settings"] = settings
-    g.employee_manager = EmployeeManager(
-        Config.DATA_PATH,
-        preferred_employee_name=settings.get("preferred_employee_name", ""),
-    )
+    g.employee_manager = _get_shared_employee_manager()
+    g.employee_manager.set_preferred_employee(settings.get("preferred_employee_name", ""))
     g.hodiny2025_manager, g.excel_manager, g.zalohy_manager = _get_shared_excel_managers()
     active_turnus = get_active_turnus()
     if active_turnus:
@@ -266,7 +283,7 @@ def github_webhook():
         return jsonify({"status": "ignored", "message": "Not a push event"}), 200
 
     try:
-        repo_path = "/home/Cowley/hodiny"
+        repo_path = str(Config.DEPLOY_REPO_PATH)
 
         logger.info(f"Starting deployment from {repo_path}")
 
@@ -300,12 +317,13 @@ def github_webhook():
 
         # 3. Obnova runtime dat nad verzi z repozitáře
         _restore_runtime_data(repo_path, saved_runtime)
+        _reset_shared_employee_managers()
         logger.info("Runtime data restored after reset")
 
         # 4. Reload WSGI aplikace (pro PythonAnywhere)
         logger.info("Reloading WSGI application")
         subprocess.run(
-            ["touch", "/var/www/Cowley_pythonanywhere_com_wsgi.py"],
+            ["touch", Config.WSGI_TOUCH_PATH],
             timeout=10
         )
 

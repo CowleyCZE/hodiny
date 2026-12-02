@@ -16,7 +16,6 @@ const STATIC_ASSETS = [
     '/static/js/modern-enhancements.js',
     '/static/js/confirmations.js',
     '/static/js/voice-handler.js',
-    '/static/js/nastaveni.js',
     '/static/images/logo.png'
 ];
 

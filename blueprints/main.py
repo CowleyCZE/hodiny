@@ -64,6 +64,7 @@ def record_time():
         end_time = request.form.get("end_time", end_time)
         lunch_duration = request.form.get("lunch_duration", lunch_duration)
         is_free_day = request.form.get("is_free_day") == "on"
+        work_description = request.form.get("work_description", "").strip()
 
         try:
             entry_date = dt.datetime.strptime(current_date, "%Y-%m-%d").date()
@@ -76,6 +77,7 @@ def record_time():
                 lunch_duration,
                 selected_employees,
                 is_free_day,
+                work_description,
             )
             flash("Záznam byl úspěšně uložen.", "success")
             return redirect(url_for("main.record_time", next_date=get_next_workday(entry_date).strftime("%Y-%m-%d")))
@@ -173,6 +175,8 @@ def voice_command():
             save_time_entry,
         )
         return jsonify(payload), status_code
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
     except Exception as exc:
         logger.error("Chyba při zpracování hlasového příkazu: %s", exc, exc_info=True)
         return jsonify({"success": False, "error": "Interní chyba při zpracování hlasového příkazu"}), 500

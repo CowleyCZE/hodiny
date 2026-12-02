@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-01 (body 1–16 hotovo; nově bod 17 – runtime data při webhook deployi)
+Poslední aktualizace: 2026-12-02 (body 1–17 hotovo – bod 17 ověřen: 120 testů prošlo, aplikace importovatelná, 56 rout, flake8 čistý; nový audit: body 18–40)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -248,3 +248,172 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
     Závislosti: 2, 3
 
     Poznámka po dokončení: app.py – nové `_tracked_runtime_files`, `_backup_runtime_data`, `_restore_runtime_data`; `github_webhook` před fetch zálohuje a po resetu obnoví runtime data. `.gitignore` doplněn o `.runtime_backup/`. Finální vyřešení pro produkci vyžaduje sloučení PR #17 do main (odstranění runtime dat ze sledování).
+
+---
+
+## 🔴 Kritické (audit 2026-12-02)
+
+18. [] [Bug]
+    Soubor/funkce: templates/record_time.html (řádky 86–88) + blueprints/main.py::record_time
+    Popis problému: Formulář záznamu času obsahuje pole `work_description` (popis práce), ale route `record_time` ho nikdy nepřečte a `save_time_entry` ho nepředává. Uživatel vyplní popis, ten se tiše zahodí – data se ztrácejí. `ExcelManager.ulozit_pracovni_dobu` parametr `work_description` (a `category`) podporuje, jen se k němu cesta ztratí.
+    Navržené řešení: V `record_time` načíst `request.form.get("work_description")` (a volitelně `category`), vést parametr přes `save_time_entry` až do `ulozit_pracovni_dobu`, a zobrazit popis i v přehledu dne/kalendáři.
+    Ověření: Nový test – zápis s popisem se objeví v Excelu/přehledu; zápis bez popisu funguje dál.
+    Závislosti: nic
+
+19. [] [Bug]
+    Soubor/funkce: templates/zalohy.html (ř. 254) + blueprints/reports.py::zalohy
+    Popis problému: Šablona iteruje `advance_history`, který route nikdy nepředá (ověřeno: GET /zalohy → 200, ale tabulka historie trvale ukazuje „Žádná historie nebyla nalezena"). Zároveň GET filtr `filter_employee` ze selectu route nikdy nečte – výběr zaměstnance nemá žádný efekt.
+    Navržené řešení: V `reports.zalohy` načíst historii předloh (např. přes `zalohy_manager`) a předat ji jako `advance_history`; aplikovat filtr `filter_employee` na výběr. Pokud historie neexistuje, odstranit blok ze šablony místo falešného prázdného stavu.
+    Ověření: Test GET /zalohy obsahuje záznamy historie; filtr zaměstnance změní výpis.
+    Závislosti: nic
+
+20. [] [Bug/UX]
+    Soubor/funkce: templates/base.html (ř. 48) + static/modern-enhancements.js (ř. 50–74)
+    Popis problému: Tlačítko `#theme-switcher` v hlavičce nemá v JS žádný binding (mrtvý prvek – kliká a nic se neděje). Zároveň `modern-enhancements.js` programově vytváří a připojuje k `<body>` vlastní duplicitní přepínač motivu. Uživatel vidí dvě tlačítka, jedno nefunkční.
+    Navržené řešení: Navázat ThemeManager na `#theme-switcher` v base.html a programové vkládání duplicitního tlačítka odstranit (nebo naopak sloučit do jednoho prvku v šabloně).
+    Ověření: Klik na tlačítko v hlavičce přepne motiv, na stránce je jen jeden přepínač.
+    Závislosti: nic
+
+21. [] [Bug]
+    Soubor/funkce: blueprints/reports.py::_report_filters + route statistics
+    Popis problému: `_report_filters` vyhazuje ValueError při nevalidním vstupu (ověřeno: GET /statistics?month=abc → 500, ?month=13 → 500). Route chybu nechytá, takže uživatel dostane interní chybu serveru místo flash hlášky nebo přesměrování. Správný vzor už existuje u /calendar (302 při ?month=13).
+    Navržené řešení: Zavést vzor jako v kalendáři – validovat month/year, při nevalidním vstupu `flash("Neplatný měsíc.")` + `redirect` na defaultní zobrazení. Ošetřit ve všech routách využívajících `_report_filters` (statistics, calendar i případné další).
+    Ověření: GET /statistics?month=abc i ?month=13 vrací 200/302 s flash hláškou, nikdy 500.
+    Závislosti: nic
+
+22. [] [Security]
+    Soubor/funkce: static/voice-handler.js (ř. 139–175)
+    Popis problému: Výsledek hlasového příkazu se vkládá do `innerHTML` bez escapování (`data.original_text`, `data.error`, rozpoznané entity). Uživatelem/SLU generovaný text se tak dostane do DOM jako HTML – riziko XSS.
+    Navržené řešení: Všechna dynamická data vkládat jako `textContent`, nebo zavést helper `escapeHtml()` a používat ho pro každý interpolovaný řetězec.
+    Ověření: Test – odezva s textem `<img src=x onerror=alert(1)>` se zobrazí jako text, nespustí skript.
+    Závislosti: nic
+
+23. [] [Race condition / Data integrity]
+    Soubor/funkce: employee_management.py::save_config (+ services/settings_service.save_app_settings, services/excel_metadata_service.save_metadata)
+    Popis problému: JSON configy se ukládají `open(..., "w")` – neatomický zápis (při pádu vznikne prázdný/poškozený soubor) a bez zámku. `EmployeeManager` se navíc vytváří **na každý request** (before_request_handler), zatímco Excel manažery jsou sdílené – dva paralelní requesty mohou přepsat změny druhého (lost update).
+    Navržené řešení: (a) sdílet `EmployeeManager` stejným mechanismem jako Excel manažery v `_get_shared_excel_managers()`, (b) ukládat přes dočasný soubor + `os.replace()` (atomický zápis) pod existujícím zámekem (services/file_locks.py), (c) aplikovat stejný vzor i na save_app_settings a save_metadata.
+    Ověření: Test se dvěma vlákny provádějícími paralelní úpravy zaměstnanců – obě změny přetrvají; test přerušeného zápisu neponechá poškozený JSON.
+    Závislosti: nic
+
+## 🟡 Doporučené (audit 2026-12-02)
+
+24. [] [UX]
+    Soubor/funkce: employee_management.py::upravit_zamestnance_podle_jmena / smazat_zamestnance_podle_jmena
+    Popis problému: Obě funkce při neúspěchu (jméno nenalezeno) vrací `False` bez flash hlášky – uživatel klikne na „Uložit/Smazat“ a nic se nestane, žádná zpětná vazba.
+    Navržené řešení: Vracet rozlišený výsledek (nenalezeno vs. chyba) a v route zobrazit `flash("Zaměstnanec „X“ nebyl nalezen.", "warning")` + přesměrování.
+    Ověření: Úprava/smazání neexistujícího jména zobrazí srozumitelnou hlášku.
+    Závislosti: 23
+
+25. [] [DRY/Architektura]
+    Soubor/funkce: blueprints/main.py, api_endpoints.py, blueprints/excel.py (přímé `Hodiny2025Manager(...)` na 3 místech)
+    Popis problému: Manažer se instancuje přímo na více místech místo použití sdílených instancí z `app.py::_get_shared_excel_managers()` – nekonzistentní s běžnou architekturou, duplikuje konfiguraci a drahé otevírání workbooků.
+    Navržené řešení: Vystavit `get_hodiny_manager()` helper vedle stávajících getterů sdílených manažerů a nahradit všechna přímá volání.
+    Ověření: `grep -rn "Hodiny2025Manager("` najde instancování jen v app.py/produkcích manažerů; 120 testů prochází.
+    Závislosti: nic
+
+26. [] [Dead code]
+    Soubor/funkce: static/nastaveni.js (854 řádků) + static/sw.js (STATIC_ASSETS)
+    Popis problům: `nastaveni.js` není načten v žádné šabloně (funkční nastavení obstarává `nastaveni-*.js`/nastaveni.js v jiné variantě) – 854 řádků mrtvého kódu; navíc je v `sw.js` v seznamu STATIC_ASSETS, takže se zbytečně předcachuje.
+    Navržené řešení: Potvrdit grepem (`nastaveni.js` bez matchů v templates/) a soubor smazat, odstranit z STATIC_ASSETS. Pokud je určen pro budoucí použití, přemístit do docs/ jako návrh.
+    Ověření: Grep potvrdí neúžívání; aplikace i service worker fungují beze změny.
+    Závislosti: nic
+
+27. [] [Error handling]
+    Soubor/funkce: blueprints/main.py::voice_command
+    Popis problému: Route chytá všechny výjimky a vrací 500 „Interní chyba serveru". `ValueError` z `save_time_entry` (např. zamčený turnus, nevalidní hodnota) je ale validační chyba vstupu – patří 400 s českou hláškou, ne 500.
+    Navržené řešení: Nejdřív `except ValueError as e: return jsonify(error=str(e)), 400`, teprve pak obecný `except Exception` → 500 (a log traceback pro debugging).
+    Ověření: Test hlasového zápisu s nevalidní hodnotou vrací 400 + čitelnou hlášku v UI.
+    Závislosti: nic
+
+28. [] [UX]
+    Soubor/funkce: templates/index.html (rychlý zápis – submit)
+    Popis problému: Po odeslání rychlého zápisu není tlačítko disabled; do reloadu (~1 s) lze formulář odeslat znovu → duplicitní záznam času.
+    Navržené řešení: Při submitu `button.disabled = true` + text „Ukládám…"; případně dvojfázová ochrana server-side (idempotency klíč nebo check stejného záznamu v rámci minuty).
+    Ověření: Rychlé dvojité kliknutí vytvoří jen jeden záznam.
+    Závislosti: nic
+
+29. [] [UX/Error handling]
+    Soubor/funkce: blueprints/reports.py::zalohy (POST)
+    Popis problému: Přístup `form["expense_amount"]` vyhodí KeyError při chybějícím poli a `float(...)` ValueError – uživatel pak v flash vidí ošklivou hlášku `'expense_amount'` místo srozumitelného textu.
+    Navržené řešení: Použít `request.form.get(...)` s defaultem, validovat číslo (`try/except ValueError → flash("Neplatná částka.")` + redirect).
+    Ověření: POST bez částky a s textem v částce zobrazí čitelnou hlášku, žádný traceback.
+    Závislosti: nic
+
+30. [] [Výkon]
+    Soubor/funkce: services/excel_view_service.py (ř. 57–63)
+    Popis problému: Čtení řádků po jednom – `next(cached_sheet.iter_rows(min_row=i, max_row=i))` v cyklu pro každý řádek. openpyxl tím projde list od začátku pro každý řádek → O(n²); u měsíčních listů s desítkami řádků × více zaměstnanci viditelně zpomalí viewer.
+    Navržené řešení: Načíst požadovaný rozsah jedním voláním `iter_rows(min_row=start, max_row=end)` a pak indexovat.
+    Ověření: Test vieweru – výstup identický; časový benchmark na listu s 200+ řádky výrazně rychlejší.
+    Závislosti: nic
+
+31. [] [Výkon/DRY]
+    Soubor/funkce: services/voice_service.py (ř. 8)
+    Popis problému: `VoiceProcessor()` se vytváří na každý hlasový příkaz; `lru_cache` na instanční metodě `_load_employees` tak nikdy nezachytí (každá instance má vlastní cache) – zaměstnanci se načítají znovu a znovu.
+    Navržené řešení: Vytvořit jeden sdílený `VoiceProcessor` (modul-level nebo přes factory v app.py); `_load_employees` invalidovat při změně zaměstnanců (event/callback nebo jednoduchý TTL).
+    Ověření: Dva po sobě jdoucí hlasové příkazy – načtení zaměstnanců jen jednou (log/count assert).
+    Závislosti: 23
+
+32. [] [Architektura/Cache]
+    Soubor/funkce: static/sw.js + static/modern-enhancements.js
+    Popis problému: Service worker se registruje na dvou místech (duplicitní registrace, soupeření handlerů). Navíc sw.js cachuje `/` strategií cache-first – po deployi se uživatelům stále servíruje stará homepage, dokud SW explicitně neaktualizuje.
+    Navržené řešení: Ponechat registraci jen v modern-enhancements.js (nebo dedikovaném souboru); pro `/` a HTML použít network-first (cache jako fallback offline), statické assety cache-first s verzovaným názvem cache.
+    Ověření: Po pushi nové verze se po refreshi zobrazí nová homepage bez manuálního vyčištění cache.
+    Závislosti: 26
+
+33. [] [Konfigurace]
+    Soubor/funkce: app.py (ř. 280 `repo_path = "/home/Cowley/hodiny"`, ř. 316 WSGI touch path)
+    Popis problému: Hardcoded produkční cesty ve zdrojovém kódu – webhook deploy i WSGI restart fungují jen na jednom stroji a jen pod daným uživatelem; lokální vývoj/testy musí cesty obcházet.
+    Navržené řešení: Přesunout do `config.py` / env proměnných (`REPO_PATH`, `WSGI_TOUCH_PATH`) s rozumnými defaulty; testy čtou config stejně jako produkce.
+    Ověření: Aplikace startuje s cestami z env; testy nezávisí na /home/Cowley.
+    Závislosti: nic
+
+## 🟢 Drobnosti (audit 2026-12-02)
+
+34. [] [Dead code]
+    Soubor/funkce: excel_manager.py::_find_previous_weekly_file, _get_monthly_sheets, _process_sheet_for_report, _load_dynamic_config; performance_optimizations.py::get_system_performance_info; hodiny2025_manager.py::create_test_data, validate_data_integrity, get_monthly_summary, get_daily_record
+    Popis problému: Nepoužívané metody (ověřeno grepem – žádná reference mimo definici). Zvyšují plochu kódu a matou při čtení.
+    Navržené řešení: Smazat; pokud některé patří do veřejného API manažeru pro budoucí použití, označit v dokumentaci.
+    Ověření: Grep po smazání nenajde reference; 120 testů prochází.
+    Závislosti: nic
+
+35. [] [UX]
+    Soubor/funkce: utils/voice_processor.py + static/voice-handler.js (zobrazení spolehlivosti)
+    Popis problému: Server posílá konstantní confidence 1.0, UI zobrazuje „spolehlivost: 100,0 %" – hodnota je vymyšlená a může uživatele uvést v omyl (nedůvěra při chybě / falešný pocit jistoty).
+    Navržené řešení: Buď skutečné skóre ze SLU, pokud ho API vrací, nebo spolehlivost v UI úplně skrýt.
+    Ověření: UI nezobrazuje falešných 100 %.
+    Závislosti: 22
+
+36. [] [UX]
+    Soubor/funkce: static/voice-handler.js (klávesová zkratka)
+    Popis problému: Zkratka Ctrl+Shift+V koliduje s nativní „vložit jako čistý text“ v prohlížečích – v textových polích se místo hlasu vloží schránka.
+    Navržené řešení: Změnit na Ctrl+Shift+H (hlas) nebo Alt+V, a zkratku zobrazit v tooltipu tlačítka.
+    Ověření: Zkratka spustí hlasový vstup i v textovém poli.
+    Závislosti: nic
+
+37. [] [Security]
+    Soubor/funkce: blueprints/excel.py::download_specific_file
+    Popis problému: Endpoint servíruje libovolný soubor z excel/ adresáře – včetně metadata.json a dočasných souborů (~lock apod.), které nemají být ke stažení.
+    Navržené řešení: Povolit jen .xlsx s příponovou whitelistou; metadata/temp ignorovat 404.
+    Ověření: GET downloadu metadata.json vrátí 404; .xlsx stahuje dál.
+    Závislosti: nic
+
+38. [] [Bug/UX]
+    Soubor/funkce: templates/index.html (výpočet konce přestávky z localStorage)
+    Popis problému: Zbývající čas přestávky se počítá z localStorage hodnoty bez data – po přechodu přes půlnoc (nebo otevření další den) `Math.max(0, ...)` zobrazí 0, i když přestávka běží.
+    Navržené řešení: Ukládat s koncovým timestampem (Date.now()+minuty*60000) a porovnávat proti němu; po překročení zobrazit stav „přestávka ukončena“.
+    Ověření: Nastavit přestávku, posunout systémový čas/načíst další den – zobrazení korektní.
+    Závislosti: nic
+
+39. [] [Výkon]
+    Soubor/funkce: services/settings_service + employee_management (čtení JSON na každý request)
+    Popis problému: settings.json a employee_config.json se čtou z disku při každém requestu (before_request + jednotlivé služby).
+    Navržené řešení: Jednoduchá in-memory cache s TTL (např. 2–5 s) a invalidací při zápisu (viz 23) – sníží I/O bez rizika starých dat v UI.
+    Ověření: Benchmark 100 requestů s/bez cache; test invalidace po zápisu.
+    Závislosti: 23
+
+40. [] [Drobnost]
+    Soubor/funkce: templates/base.html (ř. 96) + templates/index.html (ř. 478)
+    Popis problému: Footer má napevno „© 2024–2025“; index.html načítá confirmations.js dvakrát (duplicitní `<script>` include).
+    Navržené řešení: Rok generovat server-side (`now().year`) nebo z konfigurace; odstranit jeden z duplicitních include.
+    Ověření: Footer zobrazuje aktuální rok; confirmations.js se načítá jednou (Network tab).
+    Závislosti: nic

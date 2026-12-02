@@ -154,6 +154,7 @@ def save_time_entry(
     lunch_duration,
     employees,
     is_free_day,
+    work_description="",
     validate_turnus=True,
 ):
     """Zapíše pracovní dobu nebo volný den do všech relevantních workbooků."""
@@ -175,7 +176,9 @@ def save_time_entry(
             logger.warning("Automatickou zálohu se nepodařilo vytvořit: %s", error)
 
     if is_free_day:
-        success = excel_manager.ulozit_pracovni_dobu(date, "00:00", "00:00", "0", employees)
+        success = excel_manager.ulozit_pracovni_dobu(
+            date, "00:00", "00:00", "0", employees, work_description=work_description
+        )
         if not success:
             raise IOError("Nepodařilo se uložit volný den do Excel souboru.")
         invalidate_excel_status_cache()
@@ -199,14 +202,23 @@ def save_time_entry(
     if (end - start).total_seconds() / 3600 - lunch > 24:
         raise ValueError("Pracovní doba je neobvykle dlouhá.")
 
-    success = excel_manager.ulozit_pracovni_dobu(date, start_time, end_time, lunch_duration, employees)
+    success = excel_manager.ulozit_pracovni_dobu(
+        date, start_time, end_time, lunch_duration, employees, work_description=work_description
+    )
     if not success:
         raise IOError("Nepodařilo se uložit pracovní dobu do Excel souboru.")
     invalidate_excel_status_cache()
     write_audit(
         Config.AUDIT_LOG_PATH,
         "TIME_ENTRY_CREATED",
-        {"date": date, "start": start_time, "end": end_time, "lunch": lunch_duration, "employees": employees},
+        {
+            "date": date,
+            "start": start_time,
+            "end": end_time,
+            "lunch": lunch_duration,
+            "employees": employees,
+            "work_description": work_description,
+        },
     )
     _mirror_entry(date, start_time, end_time, lunch_duration, False, employees, excel_manager)
     return f"Pracovní doba pro {date} byla zaznamenána pro {len(employees)} zaměstnanců"

@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-02 (body 1–17 hotovo – bod 17 ověřen: 120 testů prošlo, aplikace importovatelná, 56 rout, flake8 čistý; nový audit: body 18–40)
+Poslední aktualizace: 2026-12-02 (body 1–18 hotovo – bod 18: work_description propojen z formuláře až do vrstvy zápisu Excelu, 121 testů prošlo, flake8 čistý; zbývá body 19–41)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -253,12 +253,14 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
 ## 🔴 Kritické (audit 2026-12-02)
 
-18. [] [Bug]
+18. [x] [Bug]
     Soubor/funkce: templates/record_time.html (řádky 86–88) + blueprints/main.py::record_time
     Popis problému: Formulář záznamu času obsahuje pole `work_description` (popis práce), ale route `record_time` ho nikdy nepřečte a `save_time_entry` ho nepředává. Uživatel vyplní popis, ten se tiše zahodí – data se ztrácejí. `ExcelManager.ulozit_pracovni_dobu` parametr `work_description` (a `category`) podporuje, jen se k němu cesta ztratí.
     Navržené řešení: V `record_time` načíst `request.form.get("work_description")` (a volitelně `category`), vést parametr přes `save_time_entry` až do `ulozit_pracovni_dobu`, a zobrazit popis i v přehledu dne/kalendáři.
     Ověření: Nový test – zápis s popisem se objeví v Excelu/přehledu; zápis bez popisu funguje dál.
     Závislosti: nic
+
+    Poznámka po dokončení: `save_time_entry` (services/main_service.py) má nový parametr `work_description=""` – route `record_time` ho načte z formuláře (strip) a předává; API vrstva (`services/api_service.py`) mapuje `notes` → `work_description`. Popis se předává do `ExcelManager.ulozit_pracovni_dobu(work_description=...)` (týdenní i aktivní workbook) a zapisuje se do audit logu (TIME_ENTRY_CREATED). Volný den popis také přijímá. Pozn.: vrstva `write_time_entry_to_sheet` popis zatím jen loguje – zápis do konkrétní buňky šablony i zobrazení v přehledu vyžaduje mapování v config.json (viz nový bod 41). Ověření: `python -m pytest -q` = 121 passed (nový test `test_save_time_entry_passes_work_description_to_excel`), `python -m flake8` čistý, smoke POST /zaznam → 200.
 
 19. [] [Bug]
     Soubor/funkce: templates/zalohy.html (ř. 254) + blueprints/reports.py::zalohy
@@ -366,6 +368,13 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
     Navržené řešení: Přesunout do `config.py` / env proměnných (`REPO_PATH`, `WSGI_TOUCH_PATH`) s rozumnými defaulty; testy čtou config stejně jako produkce.
     Ověření: Aplikace startuje s cestami z env; testy nezávisí na /home/Cowley.
     Závislosti: nic
+
+41. [] [Doplňek bodu 18 – perzistence popisu]
+    Soubor/funkce: services/excel_week_service.py::write_time_entry_to_sheet + config.json (weekly_time) + services/database.py (time_entries)
+    Popis problému: Po bodu 18 se popis práce (`work_description`) z formuláře dostane až do vrstvy zápisu, ale `write_time_entry_to_sheet` ho jen zaloguje – šablona nemá mapovanou buňku pro popis a SQLite mirror (`time_entries`) nemá sloupec pro popis. Popis tedy stále není plně perzistentní ani viditelný v přehledu.
+    Navržené řešení: Po konzultaci se šablonou (`AUTORITATIVNI_SABLONA_HODINY_CAP.md`) doplnit do `config.json` koordinát buňky pro popis/kategorii a v `write_time_entry_to_sheet` ji zapsat; volitelně rozšířit SQLite mirror o sloupec `work_description` (pouze jako samostatná migrace dle pravidel projektu). Poté zobrazit popis v přehledu dne/kalendáři.
+    Ověření: Zápis s popisem se objeví v buňce šablony i v přehledu; 120+ testů prochází.
+    Závislosti: 18, konzultace se šablonou (AI-INSTRUKCE §9 – config.json neměnit bez konzultace)
 
 ## 🟢 Drobnosti (audit 2026-12-02)
 

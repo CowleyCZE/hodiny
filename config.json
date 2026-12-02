@@ -19,10 +19,10 @@
             {"cell": "A8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
         ],
         "option_type": [
-            {"cell": "B80", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "D80", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "F80", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "H80", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
+            {"cell": "B6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
+            {"cell": "D6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
+            {"cell": "F6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
+            {"cell": "H6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
         ]
     },
     "monthly_time": {

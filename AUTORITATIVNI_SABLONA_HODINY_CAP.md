@@ -51,7 +51,7 @@ List:
 
 Mapování:
 - zaměstnanec: `A8` a níže
-- názvy možností: `B80`, `D80`, `F80`, `H80`
+- názvy možností: `B6`, `D6`, `F6`, `H6` (potvrzeno uživatelem 2026-12-03, dříve uváděno `B80`–`H80`)
 - EUR částky:
   - možnost 1: `B8`
   - možnost 2: `D8`
@@ -81,7 +81,7 @@ Pravidla zápisu:
 - `advances.employee_name` -> `A8`
 - `advances.amount_eur` -> `B8`, `D8`, `F8`, `H8`
 - `advances.amount_czk` -> `C8`, `E8`, `G8`, `I8`
-- `advances.option_type` -> `B80`, `D80`, `F80`, `H80`
+- `advances.option_type` -> `B6`, `D6`, `F6`, `H6`
 - `advances.date` -> `Z8`
 
 ## Důsledky pro kód

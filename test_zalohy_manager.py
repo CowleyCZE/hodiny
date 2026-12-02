@@ -20,10 +20,10 @@ class TestZalohyManager(unittest.TestCase):
 
         wb = Workbook()
         ws = wb.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
-        ws["B80"] = Config.DEFAULT_ADVANCE_OPTION_1
-        ws["D80"] = Config.DEFAULT_ADVANCE_OPTION_2
-        ws["F80"] = Config.DEFAULT_ADVANCE_OPTION_3
-        ws["H80"] = Config.DEFAULT_ADVANCE_OPTION_4
+        ws["B6"] = Config.DEFAULT_ADVANCE_OPTION_1
+        ws["D6"] = Config.DEFAULT_ADVANCE_OPTION_2
+        ws["F6"] = Config.DEFAULT_ADVANCE_OPTION_3
+        ws["H6"] = Config.DEFAULT_ADVANCE_OPTION_4
         if "Sheet" in wb.sheetnames:
             wb.remove(wb["Sheet"])
         wb.save(self.active_file_path)
@@ -53,6 +53,36 @@ class TestZalohyManager(unittest.TestCase):
         options = self.zalohy_manager.get_option_names()
         self.assertEqual(len(options), 4)
         self.assertEqual(options[0], Config.DEFAULT_ADVANCE_OPTION_1)
+
+    def test_option_names_read_from_row6_cells(self):
+        wb = load_workbook(self.active_file_path)
+        sheet = wb[Config.EXCEL_ADVANCES_SHEET_NAME]
+        sheet["B6"] = "Nafta"
+        sheet["D6"] = "Ubytování"
+        sheet["F6"] = "Ostatní"
+        sheet["H6"] = "Režie"
+        wb.save(self.active_file_path)
+        wb.close()
+
+        options = self.zalohy_manager.get_option_names()
+
+        self.assertEqual(options, ("Nafta", "Ubytování", "Ostatní", "Režie"))
+
+    def test_legacy_option_name_maps_to_same_column(self):
+        wb = load_workbook(self.active_file_path)
+        sheet = wb[Config.EXCEL_ADVANCES_SHEET_NAME]
+        sheet["B6"] = "Nafta"
+        sheet["D6"] = "Ubytování"
+        wb.save(self.active_file_path)
+        wb.close()
+
+        self.zalohy_manager.add_or_update_employee_advance(
+            "Nový", 100, "EUR", "Option 2", "2025-01-01"
+        )
+
+        self.assertEqual(self._read_cell("A8"), "Nový")
+        self.assertEqual(self._read_cell("D8"), 100)
+        self.assertIsNone(self._read_cell("B8"))
 
     def test_add_advance_new_employee(self):
         self.zalohy_manager.add_or_update_employee_advance(

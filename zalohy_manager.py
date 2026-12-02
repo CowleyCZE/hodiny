@@ -93,6 +93,22 @@ class ZalohyManager:
             return option_coords[option_index]
         return None
 
+    @staticmethod
+    def _resolve_option_index(option, options):
+        """Vrátí index volby; staré záznamy 'Option N' převede na pozici, i když se názvy změnily."""
+        if option in options:
+            return options.index(option)
+        normalized = (option or "").strip()
+        if normalized.lower().startswith("option"):
+            suffix = normalized.rsplit(" ", 1)[-1]
+            try:
+                position = int(suffix) - 1
+            except ValueError:
+                return None
+            if 0 <= position < len(options):
+                return position
+        return None
+
     def _get_real_sheet_name(self, workbook, requested_name):
         for s in workbook.sheetnames:
             if s.lower() == requested_name.lower():
@@ -105,11 +121,11 @@ class ZalohyManager:
             return False
         sheet = workbook[real_sheet_name]
         options = self.get_option_names()
-        if option not in options:
+        option_index = self._resolve_option_index(option, options)
+        if option_index is None:
             raise ValueError(f"Neplatná volba zálohy: {option}")
 
         row = self._get_or_create_employee_row(sheet, employee_name)
-        option_index = options.index(option)
 
         # Zkus použít dynamickou konfiguraci pro částky
         amount_field = f"amount_{currency.lower()}"
@@ -322,7 +338,7 @@ class ZalohyManager:
                     return tuple(options)
                 return tuple(
                     str(sheet[cell].value or default).strip()
-                    for cell, default in zip(["B80", "D80", "F80", "H80"], default_options)
+                    for cell, default in zip(["B6", "D6", "F6", "H6"], default_options)
                 )
             return default_options
         except (FileNotFoundError, IOError) as e:

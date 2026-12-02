@@ -17,6 +17,7 @@
     .day-number { font-weight:700; }
     .day-hours { display:block; margin-top:16px; font-size:1.25rem; font-weight:700; }
     .day-note { display:block; font-size:.8rem; color:var(--text-muted, #6c757d); margin-top:4px; }
+    .day-desc { display:block; font-size:.72rem; color:var(--text-muted, #6c757d); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     @media (max-width: 700px) { .calendar-grid { gap:4px; } .calendar-day { min-height:82px; padding:6px; } .day-hours { margin-top:8px; font-size:1rem; } .day-note { font-size:.7rem; } }
 </style>
 {% endblock %}
@@ -43,12 +44,14 @@
                     {% else %}
                         {% set key = '%04d-%02d-%02d'|format(year, month, day) %}
                         {% set item = daily_data.get(key, {}) %}
+                        {% set day_description = day_descriptions.get(key, '') %}
                         {% set is_weekend = loop.index0 >= 5 %}
-                        <a class="calendar-day {% if key == today %}today{% endif %} {% if item.get('has_entry') %}has-entry{% elif not is_weekend %}missing{% endif %} {% if item.get('free_days') %}free-day{% endif %}" href="{{ url_for('main.record_time', next_date=key) }}">
+                        <a class="calendar-day {% if key == today %}today{% endif %} {% if item.get('has_entry') %}has-entry{% elif not is_weekend %}missing{% endif %} {% if item.get('free_days') %}free-day{% endif %}" href="{{ url_for('main.record_time', next_date=key) }}" {% if day_description %}title="{{ day_description }}" aria-label="Popis práce: {{ day_description }}"{% endif %}>
                             <span class="day-number">{{ day }}</span>
                             {% if item.get('has_entry') %}
                                 <span class="day-hours">{{ '%.2f'|format(item.get('hours', 0)) }} h</span>
                                 <span class="day-note">{% if item.get('free_days') %}volný den{% else %}zapsáno{% endif %}</span>
+                                {% if day_description %}<span class="day-desc" title="{{ day_description }}">{{ day_description|truncate(40) }}</span>{% endif %}
                             {% elif is_weekend %}
                                 <span class="day-note">víkend</span>
                             {% else %}

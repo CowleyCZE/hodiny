@@ -24,6 +24,31 @@ from services.phase2_services import (
 )
 
 reports_bp = Blueprint("reports", __name__)
+
+
+def _month_date_range(year, month):
+    """Vrátí první a poslední den daného měsíce jako ISO texty."""
+    start = dt.date(year, month, 1)
+    end = (start + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+    return start.isoformat(), end.isoformat()
+
+
+def _month_work_descriptions(year, month):
+    """Seskupí popisy práce z SQLite podle data pro tooltip v kalendáři."""
+    if not (hasattr(g, "database") and g.database):
+        return {}
+    start, end = _month_date_range(year, month)
+    descriptions = {}
+    try:
+        for entry in g.database.list_time_entries(start, end):
+            description = (entry.get("work_description") or "").strip()
+            if description:
+                descriptions.setdefault(entry["entry_date"], []).append(description)
+    except Exception:
+        return {}
+    return {date_key: " | ".join(items) for date_key, items in descriptions.items()}
+
+
 CZECH_MONTHS = (
     "",
     "leden",
@@ -293,6 +318,37 @@ def calendar_view():
         month_name=CZECH_MONTHS[month],
         weeks=calendar.monthcalendar(year, month),
         daily_data=g.excel_manager.generate_calendar_data(month, year, employees),
+        day_descriptions=_month_work_descriptions(year, month),
+        previous_month=selected_month - dt.timedelta(days=1),
+        next_month=(selected_month + dt.timedelta(days=32)).replace(day=1),
+        today=today.isoformat(),
+    )
+
+
+@reports_bp.route("/zaznamy")
+def zaznamy_view():
+    """Zobrazí uložené záznamy pracovní doby z SQLite včetně popisu práce."""
+    today = dt.date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+        selected_month = dt.date(year, month, 1)
+    except (TypeError, ValueError):
+        flash("Neplatný měsíc nebo rok.", "error")
+        return redirect(url_for("reports.zaznamy_view"))
+
+    employee = request.args.get("employee", "").strip()
+    entries = []
+    if hasattr(g, "database") and g.database:
+        start, end = _month_date_range(year, month)
+        entries = g.database.list_time_entries(start, end, employee=employee or None)
+    return render_template(
+        "zaznamy.html",
+        month=month,
+        year=year,
+        month_name=CZECH_MONTHS[month],
+        entries=entries,
+        filter_employee=employee,
         previous_month=selected_month - dt.timedelta(days=1),
         next_month=(selected_month + dt.timedelta(days=32)).replace(day=1),
         today=today.isoformat(),

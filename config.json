@@ -2,16 +2,10 @@
     "advances": {
         "amount_czk": [
             {"cell": "C8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "E8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "G8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "I8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
-        ],
+            {"cell": "E8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}],
         "amount_eur": [
             {"cell": "B8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "D8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "F8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "H8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
-        ],
+            {"cell": "D8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}],
         "date": [
             {"cell": "Z8", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
         ],
@@ -20,10 +14,7 @@
         ],
         "option_type": [
             {"cell": "B6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "D6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "F6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"},
-            {"cell": "H6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}
-        ]
+            {"cell": "D6", "file": "Hodiny_Cap.xlsx", "sheet": "Zálohy"}]
     },
     "monthly_time": {
         "date": [

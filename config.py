@@ -52,8 +52,6 @@ class Config:
     EXCEL_ADVANCES_SHEET_NAME = "Zálohy"
     DEFAULT_ADVANCE_OPTION_1 = "Option 1"
     DEFAULT_ADVANCE_OPTION_2 = "Option 2"
-    DEFAULT_ADVANCE_OPTION_3 = "Option 3"
-    DEFAULT_ADVANCE_OPTION_4 = "Option 4"
     EMPLOYEE_NAME_VALIDATION_REGEX = r"^[\w\s\-.ěščřžýáíéúůďťňĚŠČŘŽÝÁÍÉÚŮĎŤŇ]+$"
     EMPLOYEE_NAME_MAX_LENGTH = 100
 
@@ -111,8 +109,6 @@ class Config:
                     zalohy_sheet = wb.create_sheet(cls.EXCEL_ADVANCES_SHEET_NAME)
                     zalohy_sheet["B6"] = cls.DEFAULT_ADVANCE_OPTION_1
                     zalohy_sheet["D6"] = cls.DEFAULT_ADVANCE_OPTION_2
-                    zalohy_sheet["F6"] = cls.DEFAULT_ADVANCE_OPTION_3
-                    zalohy_sheet["H6"] = cls.DEFAULT_ADVANCE_OPTION_4
                     if "Sheet" in wb.sheetnames:
                         wb.remove(wb["Sheet"])
                     wb.save(template_path)

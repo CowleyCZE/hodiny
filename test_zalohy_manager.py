@@ -22,8 +22,6 @@ class TestZalohyManager(unittest.TestCase):
         ws = wb.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
         ws["B6"] = Config.DEFAULT_ADVANCE_OPTION_1
         ws["D6"] = Config.DEFAULT_ADVANCE_OPTION_2
-        ws["F6"] = Config.DEFAULT_ADVANCE_OPTION_3
-        ws["H6"] = Config.DEFAULT_ADVANCE_OPTION_4
         if "Sheet" in wb.sheetnames:
             wb.remove(wb["Sheet"])
         wb.save(self.active_file_path)
@@ -51,22 +49,23 @@ class TestZalohyManager(unittest.TestCase):
 
     def test_get_option_names(self):
         options = self.zalohy_manager.get_option_names()
-        self.assertEqual(len(options), 4)
+        self.assertEqual(len(options), 2)
         self.assertEqual(options[0], Config.DEFAULT_ADVANCE_OPTION_1)
+        self.assertEqual(options[1], Config.DEFAULT_ADVANCE_OPTION_2)
 
     def test_option_names_read_from_row6_cells(self):
         wb = load_workbook(self.active_file_path)
         sheet = wb[Config.EXCEL_ADVANCES_SHEET_NAME]
-        sheet["B6"] = "Nafta"
-        sheet["D6"] = "Ubytování"
-        sheet["F6"] = "Ostatní"
-        sheet["H6"] = "Režie"
+        sheet["B6"] = "Listopad"
+        sheet["D6"] = "Prosinec"
+        sheet["F6"] = "Zrušená možnost"
+        sheet["H6"] = "Zrušená možnost"
         wb.save(self.active_file_path)
         wb.close()
 
         options = self.zalohy_manager.get_option_names()
 
-        self.assertEqual(options, ("Nafta", "Ubytování", "Ostatní", "Režie"))
+        self.assertEqual(options, ("Listopad", "Prosinec"))
 
     def test_legacy_option_name_maps_to_same_column(self):
         wb = load_workbook(self.active_file_path)
@@ -124,26 +123,38 @@ class TestZalohyManager(unittest.TestCase):
         self.zalohy_manager.add_or_update_employee_advance(
             "Test", 4, "CZK", Config.DEFAULT_ADVANCE_OPTION_2, "2025-01-01"
         )
-        self.zalohy_manager.add_or_update_employee_advance(
-            "Test", 5, "EUR", Config.DEFAULT_ADVANCE_OPTION_3, "2025-01-01"
-        )
-        self.zalohy_manager.add_or_update_employee_advance(
-            "Test", 6, "CZK", Config.DEFAULT_ADVANCE_OPTION_3, "2025-01-01"
-        )
-        self.zalohy_manager.add_or_update_employee_advance(
-            "Test", 7, "EUR", Config.DEFAULT_ADVANCE_OPTION_4, "2025-01-01"
-        )
-        self.zalohy_manager.add_or_update_employee_advance(
-            "Test", 8, "CZK", Config.DEFAULT_ADVANCE_OPTION_4, "2025-01-01"
-        )
         self.assertEqual(self._read_cell("B8"), 1)
         self.assertEqual(self._read_cell("C8"), 2)
         self.assertEqual(self._read_cell("D8"), 3)
         self.assertEqual(self._read_cell("E8"), 4)
-        self.assertEqual(self._read_cell("F8"), 5)
-        self.assertEqual(self._read_cell("G8"), 6)
-        self.assertEqual(self._read_cell("H8"), 7)
-        self.assertEqual(self._read_cell("I8"), 8)
+        self.assertIsNone(self._read_cell("F8"))
+
+    def test_cancelled_options_rejected(self):
+        with self.assertRaises(ValueError):
+            self.zalohy_manager.add_or_update_employee_advance(
+                "Test", 5, "EUR", "Option 3", "2025-01-01"
+            )
+        with self.assertRaises(ValueError):
+            self.zalohy_manager.add_or_update_employee_advance(
+                "Test", 8, "CZK", "Option 4", "2025-01-01"
+            )
+
+    def test_write_preserves_formulas(self):
+        wb = load_workbook(self.active_file_path)
+        sheet = wb[Config.EXCEL_ADVANCES_SHEET_NAME]
+        sheet["G8"] = "=C8+E8"
+        wb.save(self.active_file_path)
+        wb.close()
+
+        self.zalohy_manager.add_or_update_employee_advance(
+            "Nový", 100, "EUR", Config.DEFAULT_ADVANCE_OPTION_1, "2025-01-01"
+        )
+
+        wb = load_workbook(self.active_file_path)
+        sheet = wb[Config.EXCEL_ADVANCES_SHEET_NAME]
+        self.assertEqual(sheet["G8"].value, "=C8+E8")
+        self.assertEqual(sheet["B8"].value, 100)
+        wb.close()
 
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError):

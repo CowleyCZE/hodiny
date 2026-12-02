@@ -411,12 +411,14 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
     Ověření: Aplikace startuje s cestami z env; testy nezávisí na /home/Cowley.
     Závislosti: nic
 
-41. [] [Doplňek bodu 18 – perzistence popisu]
+41. [x] [Doplňek bodu 18 – perzistence popisu]
     Soubor/funkce: services/excel_week_service.py::write_time_entry_to_sheet + config.json (weekly_time) + services/database.py (time_entries)
     Popis problému: Po bodu 18 se popis práce (`work_description`) z formuláře dostane až do vrstvy zápisu, ale `write_time_entry_to_sheet` ho jen zaloguje – šablona nemá mapovanou buňku pro popis a SQLite mirror (`time_entries`) nemá sloupec pro popis. Popis tedy stále není plně perzistentní ani viditelný v přehledu.
     Navržené řešení: Po konzultaci se šablonou (`AUTORITATIVNI_SABLONA_HODINY_CAP.md`) doplnit do `config.json` koordinát buňky pro popis/kategorii a v `write_time_entry_to_sheet` ji zapsat; volitelně rozšířit SQLite mirror o sloupec `work_description` (pouze jako samostatná migrace dle pravidel projektu). Poté zobrazit popis v přehledu dne/kalendáři.
     Ověření: Zápis s popisem se objeví v buňce šablony i v přehledu; 120+ testů prochází.
     Závislosti: 18, konzultace se šablonou (AI-INSTRUKCE §9 – config.json neměnit bez konzultace)
+
+    Poznámka po dokončení (2026-12-03): Rozhodnuto s uživatelem – popis se NEukládá do Excel šablony, jen do SQLite + UI. Implementováno: idempotentní migrace `ALTER TABLE time_entries ADD COLUMN work_description` (spouští se v `Database.initialize`), `record_time_entry` ukládá popis, `_mirror_entry` jej předává z `save_time_entry`. Nová route `/zaznamy` (sekce Záznamy, měsíční filtr + filtr zaměstnance) a tooltip popisu v kalendáři (`title` + zkrácený náhled pod hodinami). 5 nových testů (perzistence, migrace staré databáze, route testy); celkem 131 testů, flake8 čistý.
 
 
     Poznámka po dokončení: Nové `Config.DEPLOY_REPO_PATH` (env `HODINY_DEPLOY_REPO_PATH`, default BASE_DIR) a `Config.WSGI_TOUCH_PATH` (env `HODINY_WSGI_TOUCH_PATH`); app.py už nemá hardcoded cesty.

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS time_entries (
     lunch_duration REAL NOT NULL DEFAULT 0,
     is_free_day INTEGER NOT NULL DEFAULT 0,
     employee_names TEXT NOT NULL,
+    work_description TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT 'excel',
     synced_at TEXT NOT NULL
 );
@@ -62,6 +63,14 @@ class Database:
     def initialize(self):
         with self.connection() as connection:
             connection.executescript(SCHEMA)
+            self._apply_migrations(connection)
+
+    @staticmethod
+    def _apply_migrations(connection):
+        """Idempotentní migrace schématu pro stávající databáze."""
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(time_entries)")}
+        if "work_description" not in columns:
+            connection.execute("ALTER TABLE time_entries ADD COLUMN work_description TEXT NOT NULL DEFAULT ''")
 
     def user_count(self):
         with self.connection() as connection:
@@ -111,12 +120,13 @@ class Database:
             connection.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id))
 
     def record_time_entry(
-        self, entry_date, start_time, end_time, lunch_duration, is_free_day, employees, source="excel"
+        self, entry_date, start_time, end_time, lunch_duration, is_free_day, employees,
+        source="excel", work_description=""
     ):
         with self.connection() as connection:
             connection.execute(
                 "INSERT INTO time_entries(entry_date,start_time,end_time,lunch_duration,"
-                "is_free_day,employee_names,source,synced_at) VALUES(?,?,?,?,?,?,?,?)",
+                "is_free_day,employee_names,work_description,source,synced_at) VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     entry_date,
                     start_time,
@@ -124,10 +134,25 @@ class Database:
                     float(lunch_duration or 0),
                     int(bool(is_free_day)),
                     ", ".join(employees),
+                    (work_description or "").strip(),
                     source,
                     datetime.now().astimezone().isoformat(),
                 ),
             )
+
+    def list_time_entries(self, start_date, end_date, employee=None):
+        """Vrátí záznamy v uzavřeném intervalu dat, volitelně filtrované podle zaměstnance."""
+        query = (
+            "SELECT id,entry_date,start_time,end_time,lunch_duration,is_free_day,"
+            "employee_names,work_description,source,synced_at FROM time_entries "
+            "WHERE entry_date >= ? AND entry_date <= ? ORDER BY entry_date DESC, id DESC"
+        )
+        parameters = [start_date, end_date]
+        if employee:
+            query = query.replace("ORDER BY", "AND employee_names LIKE ? ORDER BY")
+            parameters.append(f"%{employee}%")
+        with self.connection() as connection:
+            return [dict(row) for row in connection.execute(query, parameters)]
 
     def set_sync_state(self, key, value):
         with self.connection() as connection:

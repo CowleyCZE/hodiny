@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Záznamy pracovní doby - Hodiny{% endblock %}
+
+{% block extra_css %}
+<style>
+    .records-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+    .records-table { width:100%; border-collapse:collapse; }
+    .records-table th, .records-table td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--border-color, #dee2e6); vertical-align:top; }
+    .records-table th { font-weight:700; color:var(--text-accent); }
+    .records-table .no-desc { color:var(--text-muted, #6c757d); }
+    .badge-free { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.75rem; background:var(--button-warning, #ffc107); color:#212529; }
+    .badge-work { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.75rem; background:var(--button-success, #28a745); color:#fff; }
+    .records-empty { text-align:center; padding:32px 16px; color:var(--text-muted, #6c757d); }
+    @media (max-width: 700px) { .records-table th, .records-table td { padding:6px 8px; font-size:.85rem; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="animate-fadeIn">
+    <div class="section-header">
+        <h1 class="section-title">Záznamy pracovní doby</h1>
+        <a class="btn-modern btn-primary" href="{{ url_for('main.record_time') }}">+ Nový záznam</a>
+    </div>
+
+    <div class="glass-card">
+        <div class="records-toolbar">
+            <a class="btn-modern btn-outline-primary" href="{{ url_for('reports.zaznamy_view', month=previous_month.month, year=previous_month.year) }}{% if filter_employee %}?employee={{ filter_employee|urlencode }}{% endif %}">← Předchozí</a>
+            <h2 class="m-0">{{ month_name }} {{ year }}</h2>
+            <a class="btn-modern btn-outline-primary" href="{{ url_for('reports.zaznamy_view', month=next_month.month, year=next_month.year) }}{% if filter_employee %}?employee={{ filter_employee|urlencode }}{% endif %}">Další →</a>
+        </div>
+
+        <form method="get" action="{{ url_for('reports.zaznamy_view') }}" class="records-toolbar">
+            <input type="hidden" name="month" value="{{ month }}">
+            <input type="hidden" name="year" value="{{ year }}">
+            <label for="employee">Filtr zaměstnance:</label>
+            <input type="text" id="employee" name="employee" value="{{ filter_employee or '' }}" placeholder="např. Jan">
+            <button class="btn-modern btn-outline-primary" type="submit">Filtrovat</button>
+            {% if filter_employee %}<a class="btn-modern btn-outline-secondary" href="{{ url_for('reports.zaznamy_view', month=month, year=year) }}">Zrušit filtr</a>{% endif %}
+        </form>
+
+        {% if entries %}
+        <div style="overflow-x:auto;">
+            <table class="records-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Datum</th>
+                        <th scope="col">Zaměstnanci</th>
+                        <th scope="col">Čas</th>
+                        <th scope="col">Přestávka</th>
+                        <th scope="col">Typ</th>
+                        <th scope="col">Popis práce</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in entries %}
+                    <tr>
+                        <td>{{ entry.entry_date }}</td>
+                        <td>{{ entry.employee_names }}</td>
+                        <td>{{ entry.start_time }}–{{ entry.end_time }}</td>
+                        <td>{{ '%g'|format(entry.lunch_duration) }} h</td>
+                        <td>{% if entry.is_free_day %}<span class="badge-free">volný den</span>{% else %}<span class="badge-work">práce</span>{% endif %}</td>
+                        <td>{% if entry.work_description %}{{ entry.work_description }}{% else %}<span class="no-desc">—</span>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="records-empty">
+            <p>Žádné záznamy pro {{ month_name }} {{ year }}{% if filter_employee %} a filtr „{{ filter_employee }}\"{% endif %}.</p>
+            <p><a href="{{ url_for('main.record_time') }}">Vytvořit první záznam</a></p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block footer_title %}Záznamy pracovní doby{% endblock %}

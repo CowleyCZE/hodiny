@@ -3,7 +3,9 @@ import json
 import pytest
 from openpyxl import Workbook
 
+import app as app_module
 from app import app
+from services.database import Database
 from config import Config
 from services.zalohy_history_service import save_record
 
@@ -146,3 +148,53 @@ def test_statistics_invalid_month_redirects(route_client):
 
     response_13 = route_client.get("/statistics?month=13", follow_redirects=False)
     assert response_13.status_code == 302
+
+
+def _vytvor_testovaci_databazi(tmp_path, monkeypatch):
+    database = Database(tmp_path / "hodiny.sqlite3")
+    monkeypatch.setattr(app_module, "database", database)
+    return database
+
+
+def test_zaznamy_shows_work_descriptions(route_client, tmp_path, monkeypatch):
+    database = _vytvor_testovaci_databazi(tmp_path, monkeypatch)
+    database.record_time_entry(
+        "2026-04-15", "07:00", "15:00", 1.0, False, ["Jan Test"], work_description="Smen na stavbe"
+    )
+
+    response = route_client.get("/zaznamy?month=4&year=2026")
+
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "Záznamy pracovní doby" in page
+    assert "Smen na stavbe" in page
+
+
+def test_zaznamy_filters_by_employee(route_client, tmp_path, monkeypatch):
+    database = _vytvor_testovaci_databazi(tmp_path, monkeypatch)
+    database.record_time_entry(
+        "2026-04-15", "07:00", "15:00", 1.0, False, ["Jan Test"], work_description="Popis Jana"
+    )
+    database.record_time_entry(
+        "2026-04-16", "07:00", "15:00", 1.0, False, ["Alpha Worker"], work_description="Popis Alphy"
+    )
+
+    response = route_client.get("/zaznamy?month=4&year=2026&employee=Jan")
+
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "Popis Jana" in page
+    assert "Popis Alphy" not in page
+
+
+def test_calendar_shows_work_description_tooltip(route_client, tmp_path, monkeypatch):
+    database = _vytvor_testovaci_databazi(tmp_path, monkeypatch)
+    database.record_time_entry(
+        "2026-04-15", "07:00", "15:00", 1.0, False, ["Jan Test"], work_description="Smen na stavbe"
+    )
+
+    response = route_client.get("/calendar?month=4&year=2026")
+
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert 'title="Smen na stavbe"' in page

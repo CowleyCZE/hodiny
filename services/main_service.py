@@ -183,7 +183,7 @@ def save_time_entry(
             raise IOError("Nepodařilo se uložit volný den do Excel souboru.")
         invalidate_excel_status_cache()
         write_audit(Config.AUDIT_LOG_PATH, "FREE_DAY_CREATED", {"date": date, "employees": employees})
-        _mirror_entry(date, "00:00", "00:00", 0, True, employees, excel_manager)
+        _mirror_entry(date, "00:00", "00:00", 0, True, employees, excel_manager, work_description)
         return f"Volný den pro {date} byl zaznamenán pro {len(employees)} zaměstnanců"
 
     if not start_time or not end_time:
@@ -220,18 +220,20 @@ def save_time_entry(
             "work_description": work_description,
         },
     )
-    _mirror_entry(date, start_time, end_time, lunch_duration, False, employees, excel_manager)
+    _mirror_entry(date, start_time, end_time, lunch_duration, False, employees, excel_manager, work_description)
     return f"Pracovní doba pro {date} byla zaznamenána pro {len(employees)} zaměstnanců"
 
 
-def _mirror_entry(date, start_time, end_time, lunch_duration, is_free_day, employees, excel_manager):
+def _mirror_entry(date, start_time, end_time, lunch_duration, is_free_day, employees, excel_manager,
+                  work_description=""):
     """Best-effort zrcadlení do SQLite; Excel zůstává zpětně kompatibilním výkazem."""
     try:
         from flask import g, has_request_context
 
         if has_request_context() and hasattr(g, "database"):
             g.database.record_time_entry(
-                date, start_time, end_time, lunch_duration, is_free_day, employees, source="excel"
+                date, start_time, end_time, lunch_duration, is_free_day, employees,
+                source="excel", work_description=work_description
             )
             sync_excel_state(g.database, excel_manager, employees)
     except (OSError, RuntimeError, AttributeError, TypeError) as error:

@@ -53,10 +53,13 @@ def get_excel_viewer_context(excel_manager, requested_file=None, active_sheet_na
         cached_sheet = cached_workbook[active_sheet]
         data = []
 
+        cached_rows = cached_sheet.iter_rows(
+            min_row=1, max_row=Config.MAX_ROWS_TO_DISPLAY_EXCEL_VIEWER, values_only=True
+        )
         for index, row in enumerate(sheet.iter_rows(values_only=True)):
             if index >= Config.MAX_ROWS_TO_DISPLAY_EXCEL_VIEWER:
                 break
-            cached_row = next(cached_sheet.iter_rows(min_row=index + 1, max_row=index + 1, values_only=True))
+            cached_row = next(cached_rows, None)
             data.append(_format_viewer_row(row, cached_row))
     finally:
         workbook.close()

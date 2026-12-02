@@ -175,6 +175,8 @@ def voice_command():
             save_time_entry,
         )
         return jsonify(payload), status_code
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
     except Exception as exc:
         logger.error("Chyba při zpracování hlasového příkazu: %s", exc, exc_info=True)
         return jsonify({"success": False, "error": "Interní chyba při zpracování hlasového příkazu"}), 500

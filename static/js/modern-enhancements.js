@@ -10,7 +10,7 @@ class ThemeManager {
     }
 
     init() {
-        this.createThemeToggle();
+        this.bindThemeToggle();
         this.applyTheme(this.currentTheme);
         this.addEventListeners();
     }
@@ -49,6 +49,22 @@ class ThemeManager {
                 'custom_parameter': newTheme
             });
         }
+    }
+
+    bindThemeToggle() {
+        const existingToggle = document.getElementById('theme-switcher');
+        if (existingToggle) {
+            existingToggle.setAttribute('title', 'Přepnout mezi světlým a tmavým tématem');
+            existingToggle.addEventListener('click', () => this.toggleTheme());
+            existingToggle.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this.toggleTheme();
+                }
+            });
+            return;
+        }
+        this.createThemeToggle();
     }
 
     createThemeToggle() {
@@ -241,7 +257,6 @@ class PerformanceOptimizer {
     init() {
         this.setupRequestIdleCallback();
         this.setupPreloadImportantResources();
-        this.setupServiceWorkerCache();
         this.optimizeAnimations();
     }
 
@@ -337,14 +352,6 @@ class PerformanceOptimizer {
             link.href = resource;
             document.head.appendChild(link);
         });
-    }
-
-    setupServiceWorkerCache() {
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/static/sw.js')
-                .then(() => console.log('Service Worker registered'))
-                .catch(() => console.log('Service Worker registration failed'));
-        }
     }
 
     optimizeAnimations() {

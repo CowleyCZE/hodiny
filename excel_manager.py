@@ -71,12 +71,6 @@ class ExcelManager:
         """Vrátí název aktivního souboru."""
         return self.active_filename
 
-    def _load_dynamic_config(self):
-        """Načte dynamickou konfiguraci pro ukládání do XLSX souborů."""
-        from services.excel_config_service import load_dynamic_excel_config
-
-        return load_dynamic_excel_config()
-
     def _get_cell_coordinates(self, field_key, sheet_name=None, data_type="weekly_time"):
         """Vrátí seznam (row, col) souřadnic pro daný field z dynamické konfigurace.
 
@@ -282,12 +276,6 @@ class ExcelManager:
         except Exception:
             return None
 
-    def _find_previous_weekly_file(self, current_week):
-        """Najde nejnovější týdenní soubor před aktuálním týdnem."""
-        from services.excel_week_service import find_previous_weekly_file
-
-        return find_previous_weekly_file(self.base_path, self.active_file_path.stem, current_week)
-
     def _get_weekly_workbook(self, weekly_file_path):
         """Otevře týdenní workbook pro práci."""
         return open_weekly_workbook(weekly_file_path)
@@ -383,18 +371,6 @@ class ExcelManager:
         except (FileNotFoundError, IOError) as error:
             logger.error("Chyba při generování kalendáře: %s", error, exc_info=True)
             return {}
-
-    def _get_monthly_sheets(self, workbook, month, year):
-        """Generátor pro listy, které spadají do daného měsíce a roku."""
-        from services.excel_report_service import get_monthly_sheets
-
-        yield from get_monthly_sheets(workbook, month, year)
-
-    def _process_sheet_for_report(self, sheet, employees, report_data, month, year):
-        """Zpracuje jeden list a agreguje data do report_data."""
-        from services.excel_report_service import process_sheet_for_report
-
-        process_sheet_for_report(sheet, employees, report_data, month, year)
 
     def update_project_info(self, project_name, _start_date, _end_date):
         """Aktualizuje runtime informace o projektu pro následný zápis do listů."""

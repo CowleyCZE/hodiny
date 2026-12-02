@@ -231,7 +231,7 @@
 
             <form method="GET" action="{{ url_for('reports.zalohy') }}" class="mb-4">
                 <div class="input-group search-group">
-                    <input type="text" name="filter_employee" id="filter_employee" class="form-control-modern"
+                    <input type="text" name="filter_employee" id="filter_employee" value="{{ filter_employee or '' }}" class="form-control-modern"
                         placeholder="Jméno zaměstnance..." style="border-radius: 10px 0 0 10px;">
                     <button type="submit" class="btn-modern btn-primary" style="border-radius: 0 10px 10px 0;">
                         Filtrovat

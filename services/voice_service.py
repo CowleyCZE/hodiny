@@ -3,10 +3,22 @@
 from performance_optimizations import get_employee_stats
 from utils.voice_processor import VoiceProcessor
 
+_voice_processor = None
+
+
+def _get_voice_processor():
+    """Jedna sdílená instance VoiceProcessoru na proces (ne nová per příkaz)."""
+    global _voice_processor
+    if _voice_processor is None:
+        _voice_processor = VoiceProcessor()
+    return _voice_processor
+
 
 def process_voice_command(command_text, employee_manager, excel_manager, hodiny2025_manager, save_time_entry):
     """Zpracuje textový příkaz a vrátí payload připravený pro frontend."""
-    result = VoiceProcessor().process_command(text=command_text)
+    processor = _get_voice_processor()
+    processor.employee_manager = employee_manager
+    result = processor.process_command(text=command_text)
     if not result.get("success"):
         return result, 400
 
@@ -23,7 +35,6 @@ def process_voice_command(command_text, employee_manager, excel_manager, hodiny2
 
     payload = {
         "success": True,
-        "confidence": 1.0,
         "entities": entities,
         "original_text": result.get("original_text", command_text),
     }

@@ -89,3 +89,33 @@ def test_duplicitni_zamestnanec_vraci_konkretni_hlasku(tmp_path):
 
     with pytest.raises(ValueError, match="už v evidenci existuje"):
         manager.pridat_zamestnance("Jan Test")
+
+
+def test_ulozani_konfigurace_je_atomicke_bez_tmp_souboru(tmp_path):
+    manager = EmployeeManager(tmp_path)
+
+    assert manager.pridat_zamestnance("Jan Test") is True
+
+    assert (tmp_path / "employee_config.json").exists()
+    assert not (tmp_path / "employee_config.json.tmp").exists()
+    assert json.loads((tmp_path / "employee_config.json").read_text(encoding="utf-8"))["zamestnanci"] == ["Jan Test"]
+
+
+def test_paralelni_zapisy_neztrati_zamestnance(tmp_path):
+    import threading
+
+    manager = EmployeeManager(tmp_path)
+
+    jmena = ["Alpha", "Beta", "Gama", "Delta", "Epsilon", "Zeta", "Eta", "Theta"]
+
+    def pridej(jmeno):
+        assert manager.pridat_zamestnance(jmeno) is True
+
+    vlakna = [threading.Thread(target=pridej, args=(jmeno,)) for jmeno in jmena]
+    for vlakno in vlakna:
+        vlakno.start()
+    for vlakno in vlakna:
+        vlakno.join()
+
+    ulozene = json.loads((tmp_path / "employee_config.json").read_text(encoding="utf-8"))["zamestnanci"]
+    assert len(ulozene) == 8

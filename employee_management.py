@@ -4,13 +4,18 @@ Odděleno od Excel logiky – perzistence do JSON souboru `employee_config.json`
 """
 
 import json
+import os
 import re
+import threading
 from pathlib import Path
 
 from config import Config
 from utils.logger import setup_logger
 
 logger = setup_logger("employee_management")
+
+# Serializuje načtení/úpravu/uložení konfigurace mezi vlákny (requesty).
+_config_lock = threading.RLock()
 
 
 class EmployeeManager:
@@ -43,8 +48,18 @@ class EmployeeManager:
         self._sync_preferred_employee_selection()
         self.vybrani_zamestnanci = self._sort_employee_names(self.vybrani_zamestnanci)
 
+    def set_preferred_employee(self, name):
+        """Nastaví preferované jméno a synchronizuje/seřadí výběr (pro sdílenou instanci)."""
+        self.preferred_employee_name = (name or "").strip()
+        self._sort_selected_employees()
+
     def load_config(self):
         """Načte konfiguraci (tichý fallback na prázdné seznamy)."""
+        with _config_lock:
+            return self._load_config_locked()
+
+    def _load_config_locked(self):
+        """Vlastní načtení konfigurace; volat pouze pod _config_lock."""
         if not self.config_file.exists():
             logger.warning("Konfigurační soubor %s nenalezen.", self.config_file)
             return
@@ -82,21 +97,24 @@ class EmployeeManager:
         return name
 
     def save_config(self):
-        """Uloží konfiguraci; řadí zaměstnance i vybraný seznam deterministicky."""
+        """Uloží konfiguraci atomicky (dočasný soubor + os.replace) pod zámekem."""
         try:
-            self._sort_selected_employees()
-            self.data_path.mkdir(parents=True, exist_ok=True)
-            with open(self.config_file, "w", encoding="utf-8") as f:
-                json.dump(
-                    {
-                        "zamestnanci": self._sort_employee_names(self.zamestnanci),
-                        "vybrani_zamestnanci": self.vybrani_zamestnanci,
-                        "neaktivni_zamestnanci": sorted(self.neaktivni_zamestnanci),
-                    },
-                    f,
-                    ensure_ascii=False,
-                    indent=4,
-                )
+            with _config_lock:
+                self._sort_selected_employees()
+                self.data_path.mkdir(parents=True, exist_ok=True)
+                tmp_file = self.config_file.with_suffix(".json.tmp")
+                with open(tmp_file, "w", encoding="utf-8") as f:
+                    json.dump(
+                        {
+                            "zamestnanci": self._sort_employee_names(self.zamestnanci),
+                            "vybrani_zamestnanci": self.vybrani_zamestnanci,
+                            "neaktivni_zamestnanci": sorted(self.neaktivni_zamestnanci),
+                        },
+                        f,
+                        ensure_ascii=False,
+                        indent=4,
+                    )
+                os.replace(tmp_file, self.config_file)
             return True
         except Exception as e:
             logger.error("Chyba při ukládání konfigurace: %s", e, exc_info=True)
@@ -129,22 +147,19 @@ class EmployeeManager:
         return False
 
     def upravit_zamestnance_podle_jmena(self, old_name, new_name):
-        try:
-            validated_new_name = self._validate_employee_name(new_name)
-            if validated_new_name in self.zamestnanci:
-                raise ValueError(f"Zaměstnanec '{validated_new_name}' již existuje.")
+        """Přejmenuje zaměstnance; neexistující jméno vrátí False, validační chybu vyhodí jako ValueError."""
+        validated_new_name = self._validate_employee_name(new_name)
+        if validated_new_name in self.zamestnanci:
+            raise ValueError(f"Zaměstnanec '{validated_new_name}' již existuje.")
 
-            if old_name in self.zamestnanci:
-                self.zamestnanci[self.zamestnanci.index(old_name)] = validated_new_name
-                if old_name in self.vybrani_zamestnanci:
-                    self.vybrani_zamestnanci[self.vybrani_zamestnanci.index(old_name)] = validated_new_name
-                if old_name == self.preferred_employee_name:
-                    self.preferred_employee_name = validated_new_name
-                return self.save_config()
-            return False
-        except ValueError as e:
-            logger.error(e)
-            return False
+        if old_name in self.zamestnanci:
+            self.zamestnanci[self.zamestnanci.index(old_name)] = validated_new_name
+            if old_name in self.vybrani_zamestnanci:
+                self.vybrani_zamestnanci[self.vybrani_zamestnanci.index(old_name)] = validated_new_name
+            if old_name == self.preferred_employee_name:
+                self.preferred_employee_name = validated_new_name
+            return self.save_config()
+        return False
 
     def smazat_zamestnance_podle_jmena(self, zamestnanec):
         if zamestnanec in self.zamestnanci:

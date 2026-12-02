@@ -11,7 +11,6 @@ import re
 import time
 from collections import deque
 from datetime import datetime, timedelta
-from functools import lru_cache
 
 import requests
 from requests_cache import CachedSession
@@ -47,10 +46,10 @@ class RateLimiter:
 class VoiceProcessor:
     """Zpracovává hlasové nebo textové příkazy a extrahuje z nich entity."""
 
-    def __init__(self):
+    def __init__(self, employee_manager=None):
         self.gemini_api_key = getattr(Config, "GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY"))
         self.gemini_api_url = getattr(Config, "GEMINI_API_URL", os.environ.get("GEMINI_API_URL"))
-        self.employee_manager = EmployeeManager(data_path=Config.DATA_PATH)
+        self.employee_manager = employee_manager or EmployeeManager(data_path=Config.DATA_PATH)
         self.default_lunch_duration = 1.0
         self.rate_limiter = RateLimiter(
             getattr(Config, "RATE_LIMIT_REQUESTS", 5),
@@ -68,7 +67,6 @@ class VoiceProcessor:
                 stale_if_error=True,
             )
 
-    @lru_cache(maxsize=100)
     def _load_employees(self):
         """Načte seznam zaměstnanců s cachováním."""
         try:

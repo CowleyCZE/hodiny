@@ -1,6 +1,8 @@
 """Perzistence metadat Excel souborů."""
 
 import json
+import os
+from pathlib import Path
 
 from utils.logger import setup_logger
 
@@ -24,8 +26,11 @@ def load_metadata(metadata_path):
 def save_metadata(metadata_path, metadata):
     """Uloží metadata souborů do JSON souboru."""
     try:
-        with open(metadata_path, "w", encoding="utf-8") as metadata_file:
+        metadata_path = Path(metadata_path)
+        tmp_path = metadata_path.with_suffix(metadata_path.suffix + ".tmp")
+        with open(tmp_path, "w", encoding="utf-8") as metadata_file:
             json.dump(metadata, metadata_file, indent=4, ensure_ascii=False)
+        os.replace(tmp_path, metadata_path)
         return True
     except IOError as exc:
         logger.error("Chyba při ukládání metadat: %s", exc, exc_info=True)

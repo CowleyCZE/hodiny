@@ -5,6 +5,7 @@ from openpyxl import Workbook
 
 from app import app
 from config import Config
+from services.zalohy_history_service import save_record
 
 
 @pytest.fixture
@@ -106,3 +107,42 @@ def test_monthly_report_route_is_available(route_client):
 
     assert response.status_code == 200
     assert "Měsíční Report" in response.get_data(as_text=True)
+
+
+def test_zalohy_shows_advance_history_and_filters(route_client, tmp_path, monkeypatch):
+    audit_path = tmp_path / "logs" / "audit.jsonl"
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Config, "AUDIT_LOG_PATH", audit_path)
+
+    save_record(
+        audit_path,
+        "zaloha",
+        {"employee_name": "Jan Test", "amount": 150.0, "currency": "EUR", "option": "Z1", "date": "2026-09-01"},
+    )
+    save_record(
+        audit_path,
+        "zaloha",
+        {"employee_name": "Alpha Worker", "amount": 90.0, "currency": "CZK", "option": "Z2", "date": "2026-09-02"},
+    )
+
+    response = route_client.get("/zalohy")
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Jan Test" in body
+    assert "Alpha Worker" in body
+
+    filtered = route_client.get("/zalohy?filter_employee=Jan")
+    body = filtered.get_data(as_text=True)
+    assert filtered.status_code == 200
+    assert "Jan Test" in body
+    assert "Alpha Worker" not in body.split("Historie a Filtrování")[1]
+    assert 'value="Jan"' in body
+
+
+def test_statistics_invalid_month_redirects(route_client):
+    response = route_client.get("/statistics?month=abc", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/statistics")
+
+    response_13 = route_client.get("/statistics?month=13", follow_redirects=False)
+    assert response_13.status_code == 302

@@ -522,11 +522,13 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
     Ověření: Zápis pro týden W vytvoří list `Týden W` se správnými daty, formáty, barvami a vzorcem; list `Týden` zůstane nezměněný.
     Závislosti: 42, 46
 
-46. [Formule ničeny při zápisu – excel_manager.py:118 (`data_only=not read_only`) / zalohy_manager.py:68 (`data_only=True`)]
+46. [x] [Formule ničeny při zápisu – excel_manager.py:118 (`data_only=not read_only`) / zalohy_manager.py:68 (`data_only=True`)]
     Popis problému: Zapisovací cesty otevírají workbook s `data_only=True` – openpyxl pak při uložení VZORCE NAHRADÍ jejich vypočtenými hodnotami. Nová šablona je plná vzorců (`Týden` P8 `=SUM(B8:O8)`, `ZÁLOHY` F8 `=B8+D8`), které by první zápis zničil → podmínka „vytvořený soubor musí být totožný“ by se porušila hned při prvním zápisu.
     Navržené řešení: Všechny read-modify-write cesty otevírat s `data_only=False`; vypočtené hodnoty pro reporty číst odděleně read-only s `data_only=True` (vzor: `excel_view_service`).
     Ověření: Test: zápis do souboru obsahujícího vzorce → vzorce přežijí.
     Závislosti: nic (nutný předpoklad 42/44/45/47)
+
+    Poznámka po dokončení (2026-12-03): `excel_manager._get_workbook` i `zalohy_manager._get_active_workbook` nyní otevírají writable s `data_only=False` (`data_only=read_only`), takže vzorce přežijí; reporty čtou vypočtené hodnoty odděleně. Nový test `test_write_preserves_formulas` ověřuje, že vzorec `=C8+E8` přežije zápis zálohy.
 
 47. [Zálohy – zalohy_manager.add_or_update_employee_advance]
     Popis problému: Zálohy se dnes zapisují do aktivního souboru a hledají navíc staré týdenní soubory podle vzorů `Hodiny_Cap_Tyden_{week}.xlsx` / `Hodiny_Cap_Tyden_ČT.xlsx`. Nový model jednoho turnusového souboru tyto vzory nenaplňuje. Název listu je v nové šabloně `ZÁLOHY` (verzálky), config.json má `Zálohy` – case-insensitive lookup existuje jen v `zalohy_manager._get_real_sheet_name`, ne v `excel_config_service`.
@@ -537,22 +539,24 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 ## 🟡 Doporučené (zadání: šablona Hodiny_Cap – 2026-12-03)
 
 48. [Nastavení – blueprints/settings.py / services/settings_service / templates/settings_page.html]
-    Popis problému: Chybí možnost zadat hodnoty buněk B6, D6, F6, H6 v listu `ZÁLOHY` (názvy možností záloh). Zadání: nastavitelné v Nastavení; F6 a H6 nepovinné.
-    Navržené řešení: Nová sekce „Možnosti záloh (list ZÁLOHY)“ se 4 poli; uložit do `settings.json` (např. `advance_options: [4 hodnot]`); při uložení zapsat hodnoty do buněk turnusového souboru; při vytvoření nového turnusu (44) je přenést i do jeho kopie šablony. Zápis respektuje merged buňky (viz 50 – F6 je součástí merged F5:F7!).
+    Popis problému: Chybí možnost zadat hodnoty buněk B6 a D6 v listu `ZÁLOHY` (názvy možností záloh). Zadání: nastavitelné v Nastavení. (Možnosti 3/4 zrušeny – viz 50.)
+    Navržené řešení: Nová sekce „Možnosti záloh (list ZÁLOHY)“ se 2 poli; uložit do `settings.json` (např. `advance_options: [2 hodnoty]`); při uložení zapsat hodnoty do buněk B6/D6 turnusového souboru; při vytvoření nového turnusu (44) je přenést i do jeho kopie šablony.
     Ověření: Vyplněné názvy se objeví v buňkách šablony i v rozbalovacím seznamu na Zálohách.
-    Závislosti: 42, 44, 50
+    Závislosti: 42, 44
 
 49. [Výběr možností – zalohy_manager.get_option_names / templates/zalohy.html]
-    Popis problému: Dnes prázdná buňka spadne na fallback `Config.DEFAULT_ADVANCE_OPTION_N` („Option 3/4“) a možnost se ve výběru zobrazí, i když ji uživatel nikde nevyplnil. Zadání: pokud uživatel nevyplní F6/H6, možnosti se nezobrazují.
-    Navržené řešení: Odstranit fallback na „Option N“; `get_option_names` vrátí jen skutečně vyplněné názvy; formulářové dropdown i `option_type` mapping pracují jen s existujícími možnostmi; staré záznamy „Option N“ v historii zůstanou čitelné díky `_resolve_option_index` (PŘ #20).
-    Ověření: Prázdné F6/H6 → ve formuláři jen vyplněné možnosti; testy upraveny.
+    Popis problému: Dnes `get_option_names` vrací právě 2 možnosti (B6/D6) – dle rozhodnutí v bodu 50 už neexistují možnosti 3/4. Zbývá doriešit chování, když uživatel B6/D6 nevyplní (fallback na „Option 1/2“ dnes funguje – ponechat).
+    Navržené řešení: Ponechat fallback na „Option 1/2“ pro prázdné B6/D6; dropdown zobrazuje přesně 2 možnosti; staré záznamy „Option 3/4“ v historii se odmítnou s českou chybou (implementováno: `_resolve_option_index` → ValueError).
+    Ověření: Formulář nabízí 2 možnosti; zápis zrušené možnosti skončí srozumitelnou chybou.
     Závislosti: 48
 
-50. [Konflikt šablony – list ZÁLOHY, buňky F6/H6]
+50. [x] [Konflikt šablony – list ZÁLOHY, buňky F6/H6]
     Popis problému: V nahrané šabloně jsou F5:F7 a G5:G7 SLOUPČENÉ buňky s hlavičkami „€ CELKEM €“ / „Kč CELKEM Kč“ a F8 obsahuje vzorec `=B8+D8` (součet EUR za zaměstnance). Plánované buňky pro možnost 3 (F6) a 4 (H6) tedy kolidují: zápis do F6 narazí na MergedCell a koncept přepíše logiku součtů. (G8 přitom vzorec `=C8+E8` nemá – nesymetrie.)
     Navržené řešení: NEJDŘÍV rozhodnout s uživatelem: (a) přestěhovat sloupce CELKEM jinam (např. J/K) a možnosti 3/4 umístit do F/G a H/I dle původního zadání částek, (b) možnosti 3/4 umístit úplně jinam, nebo (c) při vyplnění F6/H6 v Nastavení odsloučit buňky a přesunout součty. Současně doplnit/odebrat vzorec G8.
     Ověření: Zápis možností 3/4 nesmaže sloupce CELKEM; součty fungují.
     Závislosti: 48, 49 (blokuje je pro možnosti 3/4)
+
+    Poznámka po rozhodnutí (2026-12-03): Uživatel rozhodl – možnosti 3 a 4 ÚPLNĚ zrušit, ponechat jen 1 a 2 (B6/D6, částky EUR B/D, Kč C/E). Sloupce CELKEM (F5:F7/G5:G7, vzorec F8 `=B8+D8`) zůstávají beze změny – konflikt odpadl. Implementováno: config.json (option_type B6/D6, amount_eur B8/D8, amount_czk C8/E8), config.py jen 2 defaulty, zalohy_manager jen 2 možnosti; zápis zrušené „Option 3/4“ → ValueError. Test `test_cancelled_options_rejected` + `test_advance_options_and_currencies` upraven.
 
 51. [Přechod roku – excel_week_service / turnus_file_service]
     Popis problému: „Nejvyšší číslo týdne v souboru“ podle ISO týdne selže při přechodu roku – týden 1 nového roku je menší než 52/53 a název `Hodiny_Cap_52-1` je matoucí/nesmyslný.
@@ -582,9 +586,9 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
 55. [Šablona ZÁLOHY – chybějící vzorec G8]
     Popis problému: F8 má vzorec EUR CELKEM `=B8+D8`, ale G8 (Kč CELKEM) vzorec `=C8+E8` nemá.
-    Navržené řešení: Doplnit `=C8+E8` do nové šablony (a do všech kopií) po odsouhlasení bodu 50.
-    Ověření: Součty EUR i Kč v šabloně fungují.
-    Závislosti: 50
+    Navržené řešení: Doplnit `=C8+E8` do šablony `Hodiny_Cap_vzor.xlsx` při jejím zavedení (bod 43), ať kopie pro turnusy obsahují správné součty.
+    Ověření: Součty EUR i Kč v šabloně a jejích kopiích fungují.
+    Závislosti: 43
 
 56. [Názvy listů – config.EXCEL_ADVANCES_SHEET_NAME = "Zálohy" vs. šablona "ZÁLOHY"]
     Popis problému: Konstanta i config.json používají „Zálohy“, šablona má „ZÁLOHY“; case-insensitive převod umí jen `zalohy_manager._get_real_sheet_name`, zbytek (excel_manager, excel_config_service, excel_week_service) ne.

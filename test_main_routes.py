@@ -43,8 +43,6 @@ def main_client(tmp_path, monkeypatch):
     advances_sheet = workbook.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
     advances_sheet["B6"] = Config.DEFAULT_ADVANCE_OPTION_1
     advances_sheet["D6"] = Config.DEFAULT_ADVANCE_OPTION_2
-    advances_sheet["F6"] = Config.DEFAULT_ADVANCE_OPTION_3
-    advances_sheet["H6"] = Config.DEFAULT_ADVANCE_OPTION_4
     workbook.save(template_path)
 
     app.config["TESTING"] = True

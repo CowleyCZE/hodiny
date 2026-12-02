@@ -65,7 +65,8 @@ class ZalohyManager:
         if not self.active_file_path.exists():
             raise FileNotFoundError(f"Soubor '{self.active_filename}' neexistuje.")
         try:
-            return load_workbook(filename=self.active_file_path, read_only=read_only, data_only=True)
+            # data_only=False pri zapisu – jinak openpyxl pri ulozeni prepise vzorce hodnotami.
+            return load_workbook(filename=self.active_file_path, read_only=read_only, data_only=read_only)
         except Exception as e:
             raise IOError(f"Nepodařilo se otevřít soubor '{self.active_filename}'.") from e
 
@@ -316,8 +317,6 @@ class ZalohyManager:
         default_options = (
             Config.DEFAULT_ADVANCE_OPTION_1,
             Config.DEFAULT_ADVANCE_OPTION_2,
-            Config.DEFAULT_ADVANCE_OPTION_3,
-            Config.DEFAULT_ADVANCE_OPTION_4,
         )
         workbook = None
         try:
@@ -338,7 +337,7 @@ class ZalohyManager:
                     return tuple(options)
                 return tuple(
                     str(sheet[cell].value or default).strip()
-                    for cell, default in zip(["B6", "D6", "F6", "H6"], default_options)
+                    for cell, default in zip(["B6", "D6"], default_options)
                 )
             return default_options
         except (FileNotFoundError, IOError) as e:

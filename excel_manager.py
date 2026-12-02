@@ -115,7 +115,8 @@ class ExcelManager:
                     wb = load_workbook(
                         filename=str(target_path),
                         read_only=read_only,
-                        data_only=not read_only,
+                        # Zapis otevre data_only=False, jinak openpyxl pri ulozeni prepise vzorce hodnotami.
+                        data_only=read_only,
                     )
                     if not read_only:
                         self._workbook_cache[cache_key] = wb

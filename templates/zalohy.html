@@ -3,6 +3,13 @@
 {% block title %}Zálohy{% endblock %}
 
 {% block content %}
+{% if turnus_locked %}
+<div class="alert alert-warning">
+    🔒 <strong>Založte nebo vyberte turnus k úpravě.</strong>
+    Dokud není turnus založený nebo vybraný, nelze zapisovat zálohy.
+    <a href="{{ url_for('turnus.turnusy_view') }}" class="alert-link">Přejít na Turnusy</a>
+</div>
+{% endif %}
 <div class="animate-fadeIn">
     <div class="section-header">
         <h1 class="section-title">Správa záloh</h1>

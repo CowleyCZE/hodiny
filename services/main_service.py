@@ -13,6 +13,7 @@ from config import Config
 from performance_optimizations import invalidate_excel_status_cache, optimize_excel_operations, perf_monitor
 from services.phase2_services import create_backup, find_data_issues, prune_backups, write_audit
 from services.sync_service import sync_excel_state
+from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
 from services.turnus_service import get_active_turnus, validate_date_for_entry
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,8 @@ def build_dashboard_context(excel_manager, settings, employees=None):
     turnus_project_name = active_turnus["name"] if active_turnus else default_project_name
 
     context = {
-        "active_filename": Config.EXCEL_TEMPLATE_NAME,
+        "active_filename": excel_manager.get_active_filename(),
+        "has_editable_turnus": resolve_edit_filename() is not None,
         "week_number": current_datetime.isocalendar().week,
         "current_date": current_datetime.strftime("%Y-%m-%d"),
         "current_date_formatted": current_datetime.strftime("%d.%m.%Y"),
@@ -159,6 +161,11 @@ def save_time_entry(
 ):
     """Zapíše pracovní dobu nebo volný den do všech relevantních workbooků."""
     del hodiny2025_manager
+
+    if not resolve_edit_filename():
+        # Bez aktivního ani vybraného turnusu jsou zápisy zamčené –
+        # uživatel musí založit turnus nebo vybrat uzavřený turnus k úpravě.
+        raise ValueError(NO_TURNUS_MESSAGE)
 
     if validate_turnus:
         is_valid, validation_error, _ = validate_date_for_entry(date)

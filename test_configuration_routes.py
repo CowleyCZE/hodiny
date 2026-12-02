@@ -1,3 +1,4 @@
+import json
 import pytest
 from openpyxl import Workbook
 
@@ -28,6 +29,30 @@ def isolated_client(tmp_path, monkeypatch):
     advances_sheet["B6"] = Config.DEFAULT_ADVANCE_OPTION_1
     advances_sheet["D6"] = Config.DEFAULT_ADVANCE_OPTION_2
     workbook.save(template_path)
+
+    # Aktivní turnus (nový model souborů – zápisy míří do turnusového souboru)
+    monkeypatch.setattr(Config, "TURNUSY_FILE_PATH", data_path / "turnusy.json")
+    turnus_data = {
+        "active_turnus_id": "turnus_test",
+        "edit_turnus_id": None,
+        "turnusy": [
+            {
+                "id": "turnus_test",
+                "name": "Test Turnus",
+                "firma": "Test Firma",
+                "mesto": "Test Mesto",
+                "start_date": "2026-01-01",
+                "end_date": None,
+                "status": "active",
+                "created_at": "2026-01-01T00:00:00",
+                "closed_at": None,
+                "archive_file": None,
+                "file_name": Config.EXCEL_TEMPLATE_NAME,
+                "start_week": 1,
+            }
+        ],
+    }
+    (data_path / "turnusy.json").write_text(json.dumps(turnus_data), encoding="utf-8")
 
     app.config["TESTING"] = True
     with app.test_client() as client:

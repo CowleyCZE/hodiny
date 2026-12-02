@@ -56,6 +56,9 @@ def test_chyba_excelu_zaloguje_a_vrati_prazdny_dashboard(caplog, tmp_path, monke
         def get_current_week_data(self):
             raise IOError("poškozený workbook")
 
+        def get_active_filename(self):
+            return "Hodiny_Cap.xlsx"
+
     monkeypatch.setattr(Config, "EXCEL_BASE_PATH", tmp_path)
     monkeypatch.setattr(Config, "DATA_PATH", tmp_path / "data")
     monkeypatch.setattr(main_service, "optimize_excel_operations", Mock(side_effect=IOError("nelze ověřit excel")))

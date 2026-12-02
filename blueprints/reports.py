@@ -8,6 +8,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request, send_
 
 from config import Config
 from services.export_service import build_csv, build_pdf
+from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
 from services.turnus_service import get_active_turnus, validate_date_for_entry
 from services.zalohy_history_service import get_record_by_id, label_for_record, load_records, save_record
 from services.phase2_services import (
@@ -78,6 +79,10 @@ def _parse_amount(raw):
 def zalohy():
     """Správa záloh, výdajů a výběrů z bankomatu (příjmů)."""
     if request.method == "POST":
+        if request.form.get("form_type", "zaloha") == "zaloha" and not resolve_edit_filename():
+            flash(NO_TURNUS_MESSAGE, "error")
+            return redirect(url_for("turnus.turnusy_view"))
+
         try:
             form = request.form
             form_type = form.get("form_type", "zaloha")
@@ -189,6 +194,7 @@ def zalohy():
         "zalohy.html",
         employees=g.employee_manager.get_employee_names(),
         options=g.zalohy_manager.get_option_names(),
+        turnus_locked=resolve_edit_filename() is None,
         current_date=dt.datetime.now().strftime("%Y-%m-%d"),
         zaloha_history=_history("zaloha"),
         vydaj_history=_history("vydaj"),

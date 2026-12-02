@@ -26,7 +26,7 @@ def get_monthly_sheets(workbook, month, year):
 
         sheet = workbook[sheet_name]
         for column_index in range(2, 15, 2):
-            date_value = sheet.cell(row=80, column=column_index).value
+            date_value = sheet.cell(row=Config.EXCEL_WEEK_DATE_ROW, column=column_index).value
             if isinstance(date_value, datetime) and date_value.month == month and date_value.year == year:
                 yield sheet
                 break
@@ -43,7 +43,7 @@ def process_sheet_for_report(sheet, employees, report_data, month, year):
             report_data[employee_name] = {"total_hours": 0.0, "free_days": 0}
 
         for column_index in range(2, 15, 2):
-            date_value = sheet.cell(row=80, column=column_index).value
+            date_value = sheet.cell(row=Config.EXCEL_WEEK_DATE_ROW, column=column_index).value
             if not (isinstance(date_value, datetime) and date_value.month == month and date_value.year == year):
                 continue
 
@@ -64,7 +64,7 @@ def generate_calendar_data(workbook, month, year, employees=None):
 
     for sheet in get_monthly_sheets(workbook, month, year):
         for column_index in range(2, 15, 2):
-            date_value = sheet.cell(row=80, column=column_index).value
+            date_value = sheet.cell(row=Config.EXCEL_WEEK_DATE_ROW, column=column_index).value
             if not (isinstance(date_value, datetime) and date_value.month == month and date_value.year == year):
                 continue
 

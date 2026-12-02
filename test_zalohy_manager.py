@@ -26,7 +26,9 @@ class TestZalohyManager(unittest.TestCase):
             wb.remove(wb["Sheet"])
         wb.save(self.active_file_path)
 
-        self.zalohy_manager = ZalohyManager(base_path=str(self.excel_base_path))
+        self.zalohy_manager = ZalohyManager(
+            base_path=str(self.excel_base_path), active_filename=Config.EXCEL_TEMPLATE_NAME
+        )
 
     def tearDown(self):
         self.temp_dir.cleanup()

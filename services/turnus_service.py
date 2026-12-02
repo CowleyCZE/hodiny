@@ -79,10 +79,11 @@ def load_turnus_data(filepath=None):
                 data["turnusy"] = []
             if "active_turnus_id" not in data:
                 data["active_turnus_id"] = None
+            data.setdefault("edit_turnus_id", None)
             return data
     except (json.JSONDecodeError, IOError, ValueError) as exc:
         logger.error("Chyba při čtení %s: %s", path, exc, exc_info=True)
-        return {"active_turnus_id": None, "turnusy": []}
+        return {"active_turnus_id": None, "edit_turnus_id": None, "turnusy": []}
 
 
 def save_turnus_data(data, filepath=None):
@@ -177,6 +178,19 @@ def create_turnus(name, start_date, end_date=None, firma="", mesto="", filepath=
     slug = re.sub(r"[^a-zA-Z0-9_]", "_", name.lower())
     turnus_id = f"turnus_{slug}_{start_date.replace('-', '')}_{dt.datetime.now().strftime('%H%M%S')}"
 
+    start_week = start_dt.isocalendar().week
+    file_name = None
+    if filepath is None:
+        try:
+            from services.turnus_file_service import create_turnus_file
+
+            settings = load_app_settings()
+            option_names = list(settings.get("advance_options") or [])
+            file_name = create_turnus_file(start_week, option_names=option_names)
+        except Exception as exc:
+            logger.error("Vytvoření turnusového Excel souboru selhalo: %s", exc, exc_info=True)
+            raise IOError("Nepodařilo se vytvořit Excel soubor turnusu. Zkuste to prosím znovu.") from exc
+
     new_turnus = {
         "id": turnus_id,
         "name": name,
@@ -188,10 +202,13 @@ def create_turnus(name, start_date, end_date=None, firma="", mesto="", filepath=
         "created_at": dt.datetime.now().isoformat(),
         "closed_at": None,
         "archive_file": None,
+        "file_name": file_name,
+        "start_week": start_week,
     }
 
     data.setdefault("turnusy", []).append(new_turnus)
     data["active_turnus_id"] = turnus_id
+    data["edit_turnus_id"] = None
     save_turnus_data(data, filepath)
 
     # Zrcadlit do settings.json pro Excel list a další návaznosti
@@ -254,9 +271,15 @@ def close_turnus(turnus_id=None, end_date=None, filepath=None, excel_path=None, 
             raise
         raise ValueError("Datum ukončení musí mít formát RRRR-MM-DD.") from exc
 
-    # Vytvoření archivní kopie (Varianta A)
+    # Vytvoření archivní kopie (Varianta A) – z turnusového souboru, nikoli ze šablony
     archive_rel_path = None
-    source_excel = Path(excel_path or (Config.EXCEL_BASE_PATH / Config.EXCEL_TEMPLATE_NAME))
+    turnus_file_name = target.get("file_name")
+    if excel_path:
+        source_excel = Path(excel_path)
+    elif turnus_file_name:
+        source_excel = Config.EXCEL_BASE_PATH / turnus_file_name
+    else:
+        source_excel = Config.EXCEL_BASE_PATH / Config.EXCEL_TEMPLATE_NAME
     target_backup_dir = Path(backup_dir or Config.BACKUP_PATH)
 
     if source_excel.exists():
@@ -281,6 +304,8 @@ def close_turnus(turnus_id=None, end_date=None, filepath=None, excel_path=None, 
 
     if data.get("active_turnus_id") == target["id"]:
         data["active_turnus_id"] = None
+    if data.get("edit_turnus_id") == target["id"]:
+        data["edit_turnus_id"] = None
 
     save_turnus_data(data, filepath)
 
@@ -414,3 +439,35 @@ def validate_date_for_entry(date_str, filepath=None):
         "do období žádné předchozí akce.",
         None,
     )
+
+
+def select_turnus_for_edit(turnus_id, filepath=None):
+    """Vybere (nebo zruší) již uzavřený turnus k úpravě.
+
+    turnus_id=None zruší výběr. K úpravě lze vybrat pouze ukončený turnus a pouze
+    pokud zrovna neběží aktivní turnus.
+    """
+    data = load_turnus_data(filepath)
+
+    if turnus_id is None:
+        data["edit_turnus_id"] = None
+        save_turnus_data(data, filepath)
+        return None
+
+    if get_active_turnus(filepath):
+        raise ValueError("Nelze vybrat turnus k úpravě: Běží aktivní turnus.")
+
+    target = get_turnus_by_id(turnus_id, filepath)
+    if not target:
+        raise ValueError("Vybraný turnus nebyl nalezen.")
+    if target.get("status") != "closed":
+        raise ValueError(f"Turnus '{target['name']}' není ukončený – k úpravě lze vybrat pouze uzavřený turnus.")
+
+    data["edit_turnus_id"] = turnus_id
+    save_turnus_data(data, filepath)
+    write_audit(
+        Config.AUDIT_LOG_PATH,
+        "TURNUS_SELECTED_FOR_EDIT",
+        {"id": target["id"], "name": target["name"]},
+    )
+    return target

@@ -19,13 +19,15 @@ from services.file_locks import EXCEL_FILES_LOCK
 from services.excel_metadata_service import load_metadata, save_metadata, set_file_category
 from services.excel_report_service import generate_calendar_data, generate_monthly_report_from_workbook
 from services.excel_week_service import (
-    archive_active_week_file,
-    create_week_sheet_from_template,
     ensure_week_sheet,
     get_current_week_preview,
-    get_or_create_weekly_file,
-    open_weekly_workbook,
     write_time_entry_to_sheet,
+)
+from services.turnus_file_service import (
+    NO_TURNUS_MESSAGE,
+    rename_turnus_file_if_needed,
+    resolve_edit_filename,
+    update_turnus_filename,
 )
 from security import safe_excel_path
 
@@ -47,11 +49,14 @@ _SHARED_WORKBOOK_CACHE = {}
 class ExcelManager:
     """Správa a manipulace s hlavním Excel souborem."""
 
-    def __init__(self, base_path, hodiny2025_manager=None):
-        """base_path: adresář kde je hlavní soubor (Hodiny_Cap.xlsx)."""
+    def __init__(self, base_path, hodiny2025_manager=None, active_filename=None):
+        """base_path: adresář s turnusovými Excel soubory a šablonou.
+
+        active_filename: volitelný pevný název souboru (testy/integrace); jinak se
+        soubor dynamicky resolve podle aktivního/vybraného turnusu.
+        """
         self.base_path = Path(base_path)
-        self.active_filename = Config.EXCEL_TEMPLATE_NAME
-        self.active_file_path = self.base_path / self.active_filename
+        self._active_filename_override = active_filename
         self.current_project_name = None
         self._file_lock = EXCEL_FILES_LOCK
         self._workbook_cache = _SHARED_WORKBOOK_CACHE
@@ -59,17 +64,35 @@ class ExcelManager:
         self.hodiny2025_manager = hodiny2025_manager
         logger.info("ExcelManager inicializován pro: %s", self.active_file_path)
 
+    @property
+    def active_filename(self):
+        """Název aktuálně upravovaného souboru (turnusový soubor, fallback šablona pro čtení)."""
+        if self._active_filename_override:
+            return self._active_filename_override
+        return resolve_edit_filename() or Config.EXCEL_TEMPLATE_NAME
+
+    @property
+    def active_file_path(self):
+        """Cesta k aktuálně upravovanému Excel souboru."""
+        return self.base_path / self.active_filename
+
     def get_active_file_path(self):
-        """Cesta k aktivnímu Excel souboru (šablona)."""
+        """Cesta k aktivnímu Excel souboru."""
         return self.active_file_path
 
     def file_exists(self):
-        """Ověří, zda hlavní Excel soubor (šablona) existuje na disku."""
+        """Ověří, zda aktivní Excel soubor existuje na disku."""
         return self.active_file_path.exists()
 
     def get_active_filename(self):
         """Vrátí název aktivního souboru."""
         return self.active_filename
+
+    def _resolve_target_filename(self):
+        """Název souboru pro zápis; None pokud není co upravovat."""
+        if self._active_filename_override:
+            return self._active_filename_override
+        return resolve_edit_filename()
 
     def _get_cell_coordinates(self, field_key, sheet_name=None, data_type="weekly_time"):
         """Vrátí seznam (row, col) souřadnic pro daný field z dynamické konfigurace.
@@ -153,22 +176,12 @@ class ExcelManager:
             return False
 
     def archive_if_needed(self, current_week_number, settings):
-        """Archivuje minulé týdny při posunu čísla týdne."""
-        last_archived_week = settings.get("last_archived_week", 0)
-        if current_week_number <= last_archived_week:
-            return False
+        """Archivace týdnů je zrušena – nový model ukládá celý turnus do jednoho souboru.
 
-        try:
-            with self._get_workbook() as wb:
-                if not wb:
-                    raise IOError("Workbook se nepodařilo otevřít pro archivaci.")
-                archive_active_week_file(self.active_file_path, wb, current_week_number, last_archived_week)
-
-            settings["last_archived_week"] = current_week_number
-            return True
-        except (IOError, FileNotFoundError) as e:
-            logger.error("Chyba při archivaci souboru: %s", e, exc_info=True)
-            return False
+        Metoda zůstává kvůli kompatibilitě volání při startu aplikace; nic nedělá.
+        """
+        del current_week_number, settings
+        return False
 
     def ulozit_pracovni_dobu(
         self,
@@ -180,7 +193,11 @@ class ExcelManager:
         work_description="",
         category="",
     ):
-        """Zapíše pracovní dobu do týdenního souboru i do aktivního workbooku aplikace."""
+        """Zapíše pracovní dobu do turnusového souboru (jeden soubor na celý turnus)."""
+        target_filename = self._resolve_target_filename()
+        if not target_filename:
+            raise ValueError(NO_TURNUS_MESSAGE)
+
         try:
             date_obj = datetime.strptime(date_str, "%Y-%m-%d")
             week_number = date_obj.isocalendar().week
@@ -188,46 +205,15 @@ class ExcelManager:
             if not employees:
                 raise ValueError("Seznam zaměstnanců nesmí být prázdný.")
 
-            # Zachovej historické týdenní soubory kvůli kompatibilitě a testům.
             # Celý read-modify-write cyklus pod sdíleným zámkem – souběžné requesty
-            # (např. zálohy) nesmí číst/ukládat týdenní soubor během mutace.
+            # (např. zálohy) nesmí číst/ukládat turnusový soubor během mutace.
             with EXCEL_FILES_LOCK:
-                weekly_file_path = self._get_or_create_weekly_file(week_number)
-                weekly_workbook = self._get_weekly_workbook(weekly_file_path)
-                if not weekly_workbook:
-                    raise IOError(f"Workbook {weekly_file_path} se nepodařilo otevřít.")
+                file_path = self.base_path / target_filename
+                with self._get_workbook(filename=target_filename, read_only=False) as workbook:
+                    if not workbook:
+                        raise IOError(f"Workbook {target_filename} se nepodařilo otevřít.")
 
-                try:
-                    weekly_sheet_name, weekly_sheet = ensure_week_sheet(weekly_workbook, week_number)
-                    write_time_entry_to_sheet(
-                        weekly_sheet,
-                        weekly_sheet_name,
-                        date_obj,
-                        start_time_str,
-                        end_time_str,
-                        lunch_duration_str,
-                        employees,
-                        self._get_cell_coordinates,
-                        self.current_project_name,
-                        work_description=work_description,
-                        category=category,
-                        week_number=week_number,
-                    )
-                    self._atomic_save(weekly_workbook, str(weekly_file_path))
-                finally:
-                    weekly_workbook.close()
-
-            # Aktivní soubor drží současné UI a reportovací flow.
-            with self._get_workbook(filename=self.active_filename, read_only=False) as workbook:
-                if not workbook:
-                    raise IOError(f"Workbook {self.active_file_path} se nepodařilo otevřít.")
-
-                with EXCEL_FILES_LOCK:
-                    sheet_name = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} {week_number}"
-                    if sheet_name not in workbook.sheetnames:
-                        self._create_week_sheet_from_template(workbook, sheet_name)
-
-                    sheet = workbook[sheet_name]
+                    sheet_name, sheet = ensure_week_sheet(workbook, week_number)
                     write_time_entry_to_sheet(
                         sheet,
                         sheet_name,
@@ -242,6 +228,13 @@ class ExcelManager:
                         category=category,
                         week_number=week_number,
                     )
+                    self._atomic_save(workbook, str(file_path))
+
+            # Při zápisu do pozdějšího týdne se soubor přejmenuje dle nového max. týdne.
+            new_filename, renamed = rename_turnus_file_if_needed(target_filename, base_path=self.base_path)
+            if renamed:
+                logger.info("Turnusový soubor přejmenován na %s.", new_filename)
+                update_turnus_filename(target_filename, new_filename)
 
             if self.hodiny2025_manager:
                 try:
@@ -252,7 +245,7 @@ class ExcelManager:
                 except Exception as sync_err:
                     logger.error("Chyba při synchronizaci s Hodiny2025Manager: %s", sync_err)
 
-            logger.info("Uložena pracovní doba pro %s do %s.", date_str, weekly_file_path.name)
+            logger.info("Uložena pracovní doba pro %s do %s.", date_str, target_filename)
             return True
         except (FileNotFoundError, ValueError, IOError) as e:
             logger.error("Chyba při ukládání pracovní doby: %s", e, exc_info=True)
@@ -260,30 +253,6 @@ class ExcelManager:
         except Exception as e:
             logger.error("Neočekávaná chyba při ukládání pracovní doby: %s", e, exc_info=True)
             return False
-
-    def _get_or_create_weekly_file(self, week_number):
-        """Získá cestu k týdennímu souboru, vytvoří ho pokud neexistuje."""
-        project_start_date = self._get_project_start_date()
-        return get_or_create_weekly_file(
-            self.base_path, self.active_file_path, week_number, project_start_date=project_start_date
-        )
-
-    def _get_project_start_date(self):
-        """Načte datum začátku projektu ze settings.json."""
-        try:
-            from services.settings_service import load_settings
-            settings = load_settings()
-            return settings.get("project_info", {}).get("start_date") or None
-        except Exception:
-            return None
-
-    def _get_weekly_workbook(self, weekly_file_path):
-        """Otevře týdenní workbook pro práci."""
-        return open_weekly_workbook(weekly_file_path)
-
-    def _create_week_sheet_from_template(self, workbook, sheet_name):
-        """Vytvoří nový list zkopírováním šablony 'Týden' v rámci workbooku."""
-        create_week_sheet_from_template(workbook, sheet_name)
 
     def workbook(self, filename=None, read_only=False):
         """Veřejný context manager nad _get_workbook pro ostatní manažery."""
@@ -379,7 +348,7 @@ class ExcelManager:
         return True
 
     def get_current_week_data(self, week_number=None):
-        """Získá data z hlavního souboru (Hodiny_Cap.xlsx)."""
+        """Získá data z aktivního turnusového souboru."""
         try:
             current_week = week_number or datetime.now().isocalendar().week
 

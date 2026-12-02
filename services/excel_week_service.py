@@ -1,14 +1,12 @@
 """Helpery pro týdenní Excel soubory a zápis docházky."""
 
 import copy
-import shutil
+import datetime as dt
 from datetime import datetime
 
-from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 
 from config import Config
-from services.file_locks import EXCEL_FILES_LOCK
 from utils.logger import setup_logger
 
 logger = setup_logger("excel_week_service")
@@ -60,44 +58,6 @@ def _write_sheet_cell(sheet, row_index, column_index, value, number_format=None)
     target_cell.value = value
     if number_format:
         target_cell.number_format = number_format
-
-
-def archive_active_week_file(active_file_path, workbook, current_week_number, last_archived_week):
-    """Archivuje aktivní soubor a vyčistí týdenní listy v aktivním workbooku."""
-    archive_filename = f"Hodiny_Cap_Tyden_{last_archived_week}.xlsx"
-    archive_path = active_file_path.parent / archive_filename
-    shutil.copy(active_file_path, archive_path)
-    logger.info("Archivován soubor: %s", archive_path)
-
-    for sheet_name in list(workbook.sheetnames):
-        if sheet_name.startswith(Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME):
-            workbook.remove(workbook[sheet_name])
-
-    workbook.create_sheet(Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME)
-
-
-def get_or_create_weekly_file(base_path, active_file_path, week_number, project_start_date=None):
-    """Vrátí cestu k týdennímu souboru. Pokud neexistuje, vytvoří ho ze šablony
-    a do něj přidá listy ze všech předchozích týdnů od začátku projektu."""
-    weekly_filename = f"{active_file_path.stem}_Tyden_{week_number}.xlsx"
-    weekly_file_path = base_path / weekly_filename
-
-    if weekly_file_path.exists():
-        return weekly_file_path
-
-    # Vždy kopíruj ze šablony (active_file_path = Hodiny_Cap.xlsx)
-    # Pod sdíleným zámkem – souběžný request nesmí číst půlhotový soubor.
-    with EXCEL_FILES_LOCK:
-        if not weekly_file_path.exists():
-            shutil.copy(active_file_path, weekly_file_path)
-            logger.info("Vytvořen týdenní soubor %s zkopírováním ze šablony %s", weekly_filename, active_file_path.name)
-
-            # Přidej do nového souboru listy z předchozích týdnů od začátku projektu
-            _merge_previous_week_sheets(
-                base_path, active_file_path.stem, weekly_file_path, week_number, project_start_date
-            )
-
-    return weekly_file_path
 
 
 def copy_worksheet_deep(source_sheet, target_sheet):
@@ -157,106 +117,16 @@ def copy_worksheet_deep(source_sheet, target_sheet):
             target_sheet.sheet_properties.tabColor = copy.copy(source_sheet.sheet_properties.tabColor)
 
 
-def _merge_previous_week_sheets(base_path, active_stem, target_file_path, current_week, project_start_date=None):
-    """Do cílového souboru zkopíruje listy z předchozích týdenních souborů (od start_date projektu)."""
-    from openpyxl.utils.exceptions import InvalidFileException
-
-    # Zjisti první týden projektu (pokud je nastaven start_date)
-    first_week = 1
-    if project_start_date:
-        try:
-            if isinstance(project_start_date, str):
-                project_start_date = datetime.strptime(project_start_date, "%Y-%m-%d")
-            first_week = project_start_date.isocalendar().week
-        except (ValueError, AttributeError):
-            pass
-
-    # Sesbírej předchozí týdny od first_week do current_week-1
-    week_files = []
-    for week in range(first_week, current_week):
-        candidate = base_path / f"{active_stem}_Tyden_{week}.xlsx"
-        if candidate.exists():
-            week_files.append((week, candidate))
-
-    if not week_files:
-        return
-
-    try:
-        target_wb = load_workbook(str(target_file_path))
-    except (FileNotFoundError, InvalidFileException) as exc:
-        logger.error("Nelze otevřít cílový soubor %s: %s", target_file_path, exc)
-        return
-
-    from config import Config
-    template_name = Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME
-
-    for week, src_path in week_files:
-        sheet_name = f"{template_name} {week}"
-        if sheet_name in target_wb.sheetnames:
-            continue  # list již existuje
-        try:
-            src_wb = load_workbook(str(src_path))
-        except Exception as exc:
-            logger.warning("Nelze otevřít zdrojový soubor %s: %s", src_path, exc)
-            continue
-
-        # Najdi list daného týdne ve zdrojovém souboru
-        src_sheet = None
-        for candidate_name in [sheet_name, template_name, f"{template_name} {week}"]:
-            if candidate_name in src_wb.sheetnames:
-                src_sheet = src_wb[candidate_name]
-                break
-
-        if src_sheet is None:
-            src_wb.close()
-            continue
-
-        # Hloubkové zkopírování listu (hodnoty, styly, rozměry, sloučení)
-        new_sheet = target_wb.create_sheet(title=sheet_name)
-        copy_worksheet_deep(src_sheet, new_sheet)
-        src_wb.close()
-        logger.info("Přidán list %s z předchozího týdne do %s", sheet_name, target_file_path.name)
-
-    target_wb.save(str(target_file_path))
-    target_wb.close()
-
-
-def find_previous_weekly_file(base_path, active_stem, current_week):
-    """Najde nejbližší předchozí týdenní soubor."""
-    for week in range(current_week - 1, 0, -1):
-        # Hledej nový formát s podtržítkem (Tyden_N), potom starý (TydenN)
-        for filename in [f"{active_stem}_Tyden_{week}.xlsx", f"{active_stem}_Tyden{week}.xlsx"]:
-            potential_file = base_path / filename
-            if potential_file.exists():
-                return potential_file
-    return None
-
-
-def open_weekly_workbook(weekly_file_path):
-    """Otevře týdenní workbook pro zápis."""
-    try:
-        return load_workbook(str(weekly_file_path))
-    except Exception as exc:
-        logger.error("Chyba při otevírání týdenního souboru %s: %s", weekly_file_path, exc, exc_info=True)
-        return None
-
-
 def ensure_week_sheet(workbook, week_number):
-    """Vrátí existující týdenní list 'Týden N' nebo ho vytvoří ze šablony.
+    """Vrátí existující týdenní list 'Týden N' nebo ho vytvoří VŽDY zkopírováním šablony.
 
-    Pokud existuje list se jménem šablony ("Týden") bez čísla, přejmenuje ho na
-    "Týden N", takže šablona v novém souboru slouží jako základ pro první týden.
+    Šablonový list 'Týden' se nikdy nepřejmenovává – musí zůstat zachován jako
+    zdroj pro další týdny turnusu.
     """
     template_name = Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME      # "Týden"
     target_name = f"{template_name} {week_number}"             # "Týden 40"
 
     if target_name in workbook.sheetnames:
-        return target_name, workbook[target_name]
-
-    if template_name in workbook.sheetnames:
-        # Přejmenuj šablonový list místo kopírování
-        workbook[template_name].title = target_name
-        logger.info("Šablona '%s' přejmenována na '%s'", template_name, target_name)
         return target_name, workbook[target_name]
 
     create_week_sheet_from_template(workbook, target_name)
@@ -355,9 +225,20 @@ def write_time_entry_to_sheet(
         _write_sheet_cell(sheet, 7, end_column, end_time_str if write_times else None)
 
     if date_base:
-        _write_sheet_cell(sheet, date_base[0], date_column, date_obj.date(), number_format="DD.MM.YYYY")
+        date_row, date_base_column = date_base
     else:
-        _write_sheet_cell(sheet, 6, date_column, date_obj.date(), number_format="DD.MM.YYYY")
+        date_row, date_base_column = Config.EXCEL_WEEK_DATE_ROW, 2
+
+    # Přepiš data všech 7 dnů v řádku 6 dle cílového týdne (kopie šablony má pevná data).
+    week_start = date_obj.date() - dt.timedelta(days=date_obj.weekday())
+    for day_offset in range(7):
+        day_value = week_start + dt.timedelta(days=day_offset)
+        _write_sheet_cell(
+            sheet, date_row, date_base_column + (day_offset * 2), day_value, number_format="DD.MM.YYYY"
+        )
+
+    # Datum zapsaného dne (redundantní vůči smyčce výše – případné posunuté mapování)
+    _write_sheet_cell(sheet, date_row, date_column, date_obj.date(), number_format="DD.MM.YYYY")
 
     project_coords = get_cell_coordinates("project_name", sheet_name, "projects")
     if current_project_name and project_coords:

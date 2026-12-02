@@ -45,6 +45,30 @@ def lock_client(tmp_path, monkeypatch):
 
     _make_template(excel_path)
 
+    # Aktivní turnus (nový model souborů – zápisy míří do turnusového souboru)
+    monkeypatch.setattr(Config, "TURNUSY_FILE_PATH", data_path / "turnusy.json")
+    turnus_data = {
+        "active_turnus_id": "turnus_test",
+        "edit_turnus_id": None,
+        "turnusy": [
+            {
+                "id": "turnus_test",
+                "name": "Test Turnus",
+                "firma": "Test Firma",
+                "mesto": "Test Mesto",
+                "start_date": "2026-01-01",
+                "end_date": None,
+                "status": "active",
+                "created_at": "2026-01-01T00:00:00",
+                "closed_at": None,
+                "archive_file": None,
+                "file_name": Config.EXCEL_TEMPLATE_NAME,
+                "start_week": 1,
+            }
+        ],
+    }
+    (data_path / "turnusy.json").write_text(json.dumps(turnus_data), encoding="utf-8")
+
     app.config["TESTING"] = True
     with app.test_client() as client:
         yield client, excel_path
@@ -120,8 +144,6 @@ def test_soubězne_zapsani_casu_a_zalohy_zachova_obez_zapisy(lock_client):
     advances_values = [cell.value for row in active[Config.EXCEL_ADVANCES_SHEET_NAME].iter_rows() for cell in row]
     assert 150 in advances_values
 
-    weekly_files = list(excel_path.glob("Hodiny_Cap_Tyden*.xlsx"))
-    assert weekly_files, "Týdenní soubor po zápisu času chybí"
-    weekly = load_workbook(weekly_files[0])
-    all_values = [cell.value for sheet in weekly.worksheets for row in sheet.iter_rows() for cell in row]
+    active = load_workbook(excel_path / Config.EXCEL_TEMPLATE_NAME)
+    all_values = [cell.value for sheet in active.worksheets for row in sheet.iter_rows() for cell in row]
     assert "Jan Test" in all_values

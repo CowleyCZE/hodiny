@@ -2,7 +2,6 @@
 import logging
 import os
 import secrets
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,8 +22,7 @@ class Config:
     ).resolve()
     DATA_PATH = Path(os.environ.get("HODINY_DATA_PATH", BASE_DIR / "data"))
     EXCEL_BASE_PATH = Path(os.environ.get("HODINY_EXCEL_PATH", BASE_DIR / "excel"))
-    EXCEL_TEMPLATE_NAME = "Hodiny_Cap.xlsx"
-    EXCEL_AUTHORITATIVE_TEMPLATE_NAME = "Hodiny_Cap:vzor.xlsx"
+    EXCEL_TEMPLATE_NAME = "Hodiny_Cap_vzor.xlsx"
     SETTINGS_FILE_PATH = DATA_PATH / "settings.json"
     TURNUSY_FILE_PATH = DATA_PATH / "turnusy.json"
     CONFIG_FILE_PATH = BASE_DIR / "config.json"
@@ -49,7 +47,9 @@ class Config:
     ADMIN_PASSWORD = os.environ.get("HODINY_ADMIN_PASSWORD")
     EXCEL_EMPLOYEE_START_ROW = 8
     EXCEL_WEEK_SHEET_TEMPLATE_NAME = "Týden"
-    EXCEL_ADVANCES_SHEET_NAME = "Zálohy"
+    EXCEL_ADVANCES_SHEET_NAME = "ZÁLOHY"
+    # Řádek s daty dnů v týdenním listu šablony (B6–N6).
+    EXCEL_WEEK_DATE_ROW = 6
     DEFAULT_ADVANCE_OPTION_1 = "Option 1"
     DEFAULT_ADVANCE_OPTION_2 = "Option 2"
     EMPLOYEE_NAME_VALIDATION_REGEX = r"^[\w\s\-.ěščřžýáíéúůďťňĚŠČŘŽÝÁÍÉÚŮĎŤŇ]+$"
@@ -88,6 +88,7 @@ class Config:
                 "mesto": cls.DEFAULT_PROJECT_CONFIG.mesto,
             },
             "last_archived_week": 0,
+            "advance_options": ["", ""],
         }
 
     @classmethod
@@ -100,18 +101,14 @@ class Config:
         template_path = cls.EXCEL_BASE_PATH / cls.EXCEL_TEMPLATE_NAME
         if not template_path.exists():
             try:
-                authoritative_template_path = cls.EXCEL_BASE_PATH / cls.EXCEL_AUTHORITATIVE_TEMPLATE_NAME
-                if authoritative_template_path.exists():
-                    shutil.copy(authoritative_template_path, template_path)
-                else:
-                    wb = Workbook()
-                    wb.create_sheet(cls.EXCEL_WEEK_SHEET_TEMPLATE_NAME)
-                    zalohy_sheet = wb.create_sheet(cls.EXCEL_ADVANCES_SHEET_NAME)
-                    zalohy_sheet["B6"] = cls.DEFAULT_ADVANCE_OPTION_1
-                    zalohy_sheet["D6"] = cls.DEFAULT_ADVANCE_OPTION_2
-                    if "Sheet" in wb.sheetnames:
-                        wb.remove(wb["Sheet"])
-                    wb.save(template_path)
+                wb = Workbook()
+                wb.create_sheet(cls.EXCEL_WEEK_SHEET_TEMPLATE_NAME)
+                zalohy_sheet = wb.create_sheet(cls.EXCEL_ADVANCES_SHEET_NAME)
+                zalohy_sheet["B6"] = cls.DEFAULT_ADVANCE_OPTION_1
+                zalohy_sheet["D6"] = cls.DEFAULT_ADVANCE_OPTION_2
+                if "Sheet" in wb.sheetnames:
+                    wb.remove(wb["Sheet"])
+                wb.save(template_path)
             except Exception as e:
                 logging.error("Nepodařilo se vytvořit šablonu %s: %s", template_path, e, exc_info=True)
 

@@ -14,6 +14,7 @@ from services.main_service import (
 )
 from services.voice_service import process_voice_command
 from services.sync_service import sync_status
+from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
 from utils.logger import setup_logger
 
 logger = setup_logger("main_routes")
@@ -59,6 +60,10 @@ def record_time():
     is_free_day = False
 
     if request.method == "POST":
+        if not resolve_edit_filename():
+            flash(NO_TURNUS_MESSAGE, "error")
+            return redirect(url_for("turnus.turnusy_view"))
+
         current_date = request.form.get("date", current_date)
         start_time = request.form.get("start_time", start_time)
         end_time = request.form.get("end_time", end_time)
@@ -92,6 +97,7 @@ def record_time():
         end_time=end_time,
         lunch_duration=lunch_duration,
         is_free_day=is_free_day,
+        turnus_locked=resolve_edit_filename() is None,
     )
 
 

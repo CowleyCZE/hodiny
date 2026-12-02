@@ -1,6 +1,7 @@
 """Sdílené helpery pro čtení dynamické Excel konfigurace."""
 
 import json
+import re
 
 from openpyxl.utils import coordinate_to_tuple
 
@@ -8,6 +9,26 @@ from config import Config
 from utils.logger import setup_logger
 
 logger = setup_logger("excel_config_service")
+
+
+def _template_family(filename):
+    """Rodina souborů – společný prefix názvu bez čísla turnusu ('Hodiny_Cap')."""
+    stem = str(filename).rsplit(".", 1)[0]
+    stem = re.sub(r"_(vzor|template)$", "", stem)
+    return re.split(r"[_-]\d", stem)[0]
+
+
+def _file_matches(configured_file, active_filename):
+    """Vrátí True, pokud konfigurace souboru platí i pro aktivní turnusový soubor.
+
+    Konfigurace se píše pro šablonu ('Hodiny_Cap.xlsx' nebo 'Hodiny_Cap_vzor.xlsx');
+    platí i pro odvozené turnusové soubory téže rodiny (např. 'Hodiny_Cap_49.xlsx').
+    """
+    if not configured_file or not active_filename:
+        return configured_file == active_filename
+    if configured_file == active_filename:
+        return True
+    return _template_family(configured_file) == _template_family(active_filename)
 
 
 def _sheet_matches(configured_sheet, requested_sheet, dynamic_rule=None):
@@ -20,6 +41,10 @@ def _sheet_matches(configured_sheet, requested_sheet, dynamic_rule=None):
     """
     if not configured_sheet or not requested_sheet:
         return configured_sheet == requested_sheet
+
+    # Názvy listů porovnávat citlivě na velikost písmen (šablona má "ZÁLOHY").
+    if configured_sheet.lower() == requested_sheet.lower():
+        return True
 
     if configured_sheet == requested_sheet:
         return True
@@ -57,13 +82,7 @@ def get_configured_cells(
 
     coordinates = []
     for field_config in field_configs:
-        if field_config.get("file") != active_filename:
-            logger.warning(
-                "Konfigurace pro %s/%s odkazuje na jiný soubor: %s",
-                config_section,
-                field_key,
-                field_config.get("file"),
-            )
+        if not _file_matches(field_config.get("file"), active_filename):
             continue
 
         configured_sheet = field_config.get("sheet")

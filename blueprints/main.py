@@ -12,6 +12,7 @@ from services.main_service import (
     save_time_entry,
     send_active_excel_email,
 )
+from services.settings_service import save_app_settings
 from services.voice_service import process_voice_command
 from services.sync_service import sync_status
 from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
@@ -20,6 +21,18 @@ from utils.logger import setup_logger
 logger = setup_logger("main_routes")
 
 main_bp = Blueprint("main", __name__)
+
+
+def _remember_last_project_name(project_name):
+    """Uloží poslední použitý název projektu (předvyplnění formuláře příště)."""
+    if not project_name:
+        return
+    settings = session.get("settings", {}).copy()
+    if settings.get("last_project_name") == project_name:
+        return
+    settings["last_project_name"] = project_name
+    if save_app_settings(settings):
+        session["settings"] = settings
 
 
 @main_bp.route("/")
@@ -70,6 +83,7 @@ def record_time():
         lunch_duration = request.form.get("lunch_duration", lunch_duration)
         is_free_day = request.form.get("is_free_day") == "on"
         work_description = request.form.get("work_description", "").strip()
+        project_name = request.form.get("project_name", "").strip()
 
         try:
             entry_date = dt.datetime.strptime(current_date, "%Y-%m-%d").date()
@@ -83,7 +97,9 @@ def record_time():
                 selected_employees,
                 is_free_day,
                 work_description,
+                project_name=project_name,
             )
+            _remember_last_project_name(project_name)
             flash("Záznam byl úspěšně uložen.", "success")
             return redirect(url_for("main.record_time", next_date=get_next_workday(entry_date).strftime("%Y-%m-%d")))
         except (ValueError, IOError, FileNotFoundError) as exc:
@@ -97,6 +113,7 @@ def record_time():
         end_time=end_time,
         lunch_duration=lunch_duration,
         is_free_day=is_free_day,
+        project_name=session.get("settings", {}).get("last_project_name", ""),
         turnus_locked=resolve_edit_filename() is None,
     )
 
@@ -111,6 +128,7 @@ def quick_time_entry():
         end_time = data.get("end_time")
         lunch_duration = data.get("lunch_duration", "1.0")
         is_free_day = data.get("is_free_day", False)
+        project_name = str(data.get("project_name", "") or "").strip()
 
         if not date:
             return jsonify({"success": False, "error": "Chybí datum"}), 400
@@ -130,7 +148,10 @@ def quick_time_entry():
                 lunch_duration,
                 selected_employees,
                 is_free_day,
+                project_name=project_name,
             )
+            if project_name:
+                _remember_last_project_name(project_name)
             return jsonify({"success": True, "message": message})
         except ValueError as exc:
             return jsonify({"success": False, "error": f"Neplatné datum nebo čas: {exc}"}), 400

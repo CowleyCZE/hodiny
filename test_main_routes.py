@@ -108,6 +108,44 @@ def test_quick_time_entry_api_accepts_valid_payload(main_client):
     assert "Pracovní doba" in data["message"]
 
 
+def test_quick_time_entry_writes_project_name_to_i4(main_client):
+    from datetime import datetime as dt
+    from openpyxl import load_workbook
+
+    entry_date = "2026-04-08"
+    week_number = dt.strptime(entry_date, "%Y-%m-%d").isocalendar().week
+
+    from pathlib import Path
+    import shutil
+    shutil.copy2(Path("config.json"), Config.CONFIG_FILE_PATH)
+
+    response = main_client.post(
+        "/api/quick_time_entry",
+        json={
+            "date": entry_date,
+            "start_time": "07:00",
+            "end_time": "15:30",
+            "lunch_duration": "0.5",
+            "is_free_day": False,
+            "project_name": "Projekt Alfa",
+        },
+    )
+    assert response.status_code == 200
+    assert response.get_json()["success"] is True
+
+    wb = load_workbook(Config.EXCEL_BASE_PATH / Config.EXCEL_TEMPLATE_NAME)
+    try:
+        assert wb[f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} {week_number}"]["I4"].value == "Projekt Alfa"
+    finally:
+        wb.close()
+
+    settings = json.loads(Config.SETTINGS_FILE_PATH.read_text(encoding="utf-8"))
+    assert settings["last_project_name"] == "Projekt Alfa"
+
+    prefill = main_client.get("/zaznam").get_data(as_text=True)
+    assert 'value="Projekt Alfa"' in prefill
+
+
 def test_voice_command_route_processes_record_time_command(main_client):
     response = main_client.post("/voice-command", json={"command": "zapiš práci dnes od 7:00 do 15:00"})
 

@@ -138,6 +138,40 @@ def test_zapis_do_pozdejsiho_tydna_přejmenuje_soubor(weekly_env):
         wb.close()
 
 
+def test_nazev_projektu_se_sleve_v_i4(weekly_env):
+    """Název projektu se zapíše do I4; další projekt se přidá oddělený ', ', duplicity se nevytváří."""
+    env = weekly_env
+    filename = create_turnus_file(2)
+    _write_turnus_json(env, filename)
+
+    manager = ExcelManager(env["excel_path"])
+    turnus_path = env["excel_path"] / filename
+
+    assert manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:00", "1.0", ["E1"], project_name="Projekt A") is True
+
+    wb = load_workbook(turnus_path)
+    try:
+        assert wb["Týden 2"]["I4"].value == "Projekt A"
+    finally:
+        wb.close()
+
+    assert manager.ulozit_pracovni_dobu("2025-01-07", "08:00", "16:00", "1.0", ["E1"], project_name="Projekt B") is True
+
+    wb = load_workbook(turnus_path)
+    try:
+        assert wb["Týden 2"]["I4"].value == "Projekt A, Projekt B"
+    finally:
+        wb.close()
+
+    assert manager.ulozit_pracovni_dobu("2025-01-08", "08:00", "16:00", "1.0", ["E1"], project_name="projekt b") is True
+
+    wb = load_workbook(turnus_path)
+    try:
+        assert wb["Týden 2"]["I4"].value == "Projekt A, Projekt B"
+    finally:
+        wb.close()
+
+
 def test_prechod_roku_doda_rok_do_nazvu_souboru(weekly_env):
     """Přechod roku: start týden 52/2026 + zápis týden 1/2027 -> Hodiny_Cap_52-1_2027.xlsx."""
     env = weekly_env

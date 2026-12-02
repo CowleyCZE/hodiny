@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-02 (body 1–56 hotovo – přestavba na model „jeden soubor na turnus“ dle zadání šablony Hodiny_Cap; 133 testů prošlo, flake8 čistý)
+Poslední aktualizace: 2026-12-02 (body 1–57 hotovo – model „jeden soubor na turnus“ + pole názvu projektu se sléváním do I4; 135 testů prošlo, flake8 čistý)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -621,3 +621,11 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
     Závislosti: 43, 47
 
     Poznámka po dokončení (2026-12-02): `Config.EXCEL_ADVANCES_SHEET_NAME = "ZÁLOHY"`, config.json sjednocen (8×), case-insensitive lookup v `_sheet_matches` i `_find_advances_sheet` – služby nespadnou na jiné velikosti písmen.
+
+57. [x] [Pole názvu projektu při zápisu pracovní doby – blueprints/main.py / services/excel_week_service.py / templates/record_time.html]
+    Popis problému: Při zadávání pracovní doby chybí pole pro název projektu. V jednom týdnu se může pracovat na více projektech – uživatel potřebuje snadno zaznamenat všechny projekty daného týdnu do buňky I4 listu `Týden N` (podle data zápisu).
+    Navržené řešení: Přidat pole `project_name` do formuláře „Záznam pracovní doby“ (předvyplněné posledním použitým názvem, persistovaným v `settings.json` → `last_project_name`); název se zapisuje do I4 s logikou slévání: prázdná buňka → zápis, stejný název → nic, jiný obsah → přidat odděleně ", ". Zpropagovat parametr `project_name` přes `save_time_entry` → `ulozit_pracovni_dobu` → `write_time_entry_to_sheet`; volitelně podpořit i `project_name` v quick_time_entry API.
+    Ověření: Zápis dvou různých projektů do jednoho týdne → I4 = "Projekt A, Projekt B"; opakovaný zápis stejného projektu → beze změny; předvyplnění formuláře posledním názvem.
+    Závislosti: 42, 45, 54
+
+    Poznámka po dokončení (2026-12-02): Implementováno – nový helper `_merge_project_name` (slévání I4 bez duplicit, case-insensitive), parametr `project_name` v `ulozit_pracovni_dobu`/`save_time_entry`, pole ve formuláři Záznam pracovní doby (skryté u volného dne) i volitelné pole v quick_time_entry API, perzistence `last_project_name` v settings.json (whitelist v `_merge_app_settings`). Volný den projekt nezapisuje (chování zachováno). Testy: `test_nazev_projektu_se_sleve_v_i4` + `test_quick_time_entry_writes_project_name_to_i4` (I4, perzistence, předvyplnění). 135 testů, flake8 čistý.

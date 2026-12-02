@@ -1,6 +1,6 @@
 # AI-INSTRUKCE pro projekt Hodiny
 
-Soběstačný pracovní postup pro AI agenta. Než začneš cokoli měnit, přečti si celý tento soubor a soubor `opravy-todo.md` v kořenu projektu.
+Soběstačný pracovní postup pro AI agenta. Než začneš cokoli měnit, přečti si celý tento soubor a soubor `AI-KONTEXT.md` (rychlý přehled projektu: příkazy, architektura, model turnusových souborů, mapování buněk, datová schémata, konvence a pasti) a `opravy-todo.md` v kořenu projektu.
 
 ## 1. O projektu
 
@@ -62,7 +62,7 @@ Vše spouštěj z kořene projektu. Používej jen tyto příkazy (verifikovány
 - Cíl je maximální autonomie a minimum komunikace; kapacitu (tokeny) věnuj analýze a opravám, ne obecným frázím.
 - Jazyk komunikace, komentářů a poznámek v souborech: **čeština**.
 - Nic si nevymýšlej – co nelze v projektu ověřit, zapiš jako „neznámé".
-- Než začneš upravovat: zkontroluj `git status`, aktuální větev a poslední commity; přečti `README.md`, `opravy-todo.md`, `PROJEKT_POTREBY_A_REFAKTOR.md`.
+- Než začneš upravovat: zkontroluj `git status`, aktuální větev a poslední commity; přečti `README.md`, `AI-KONTEXT.md`, `opravy-todo.md`, `PROJEKT_POTREBY_A_REFAKTOR.md`.
 - Aplikace i testy zapisují do `excel/` a `data/` – některé tyto soubory jsou sledované v gitu. Po experimentu vždy obnov: `git checkout -- excel data` (nebo vyřeš dle bodu 3 v opravy-todo.md).
 
 ## 4. Postup práce s opravy-todo.md

@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-02 (body 1–40 hotovo – audit body 19–40 dokončeny, 126 testů prošlo, flake8 čistý; otevřen jen bod 41 – vyžaduje konzultaci se šablonou)
+Poslední aktualizace: 2026-12-02 (body 1–56 hotovo – přestavba na model „jeden soubor na turnus“ dle zadání šablony Hodiny_Cap; 133 testů prošlo, flake8 čistý)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -498,29 +498,37 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
 ## 🔴 Kritické (zadání: šablona Hodiny_Cap – 2026-12-03)
 
-42. [Nový model souborů – excel_week_service.py / excel_manager.py]
+42. [x] [Nový model souborů – excel_week_service.py / excel_manager.py]
     Popis problému: Dnes se na každý týden vytváří samostatný soubor `Hodiny_Cap_Tyden_{week}.xlsx` (kopie aktivního souboru) a data se navíc duplikátně zapisují i do aktivního `Hodiny_Cap.xlsx`. Nové zadání: JEDEN soubor na celý turnus – kopie šablony, název `Hodiny_Cap_{číslo týdne zadaného při založení turnusu}.xlsx`; když uživatel zapíše pracovní dobu do pozdějšího týdne, soubor se přejmenuje na `Hodiny_Cap_{startovní týden}-{nejvyšší týden uložený v souboru}.xlsx`.
     Navržené řešení: Nová služba `services/turnus_file_service.py`: resolve/vytvoření/přejmenování turnusového souboru (regex `Hodiny_Cap_(\d+)(?:-(\d+))?\.xlsx`), max. týden z názvu + ověření proti názvům listů `Týden N`. `create_turnus` soubor vytvoří, `ulozit_pracovni_dobu` zapisuje výhradně do něj. Přejmenování pod `EXCEL_FILES_LOCK` + invalidace workbook cache (`ExcelManager._workbook_cache` je klíčovaná názvem souboru – po přejmenování by jinak stará cache přepsala nový soubor při close).
     Ověření: Založení turnusu → vznikne soubor totožný se šablonou (formátování, barvy, sloupce, vzorce); zápis do dalšího týdne → soubor přejmenován podle zadání; souběžné zápisy neztratí data.
     Závislosti: 43, 44, 45, 46, 47
 
-43. [Šablona – config.py / excel/]
+    Poznámka po dokončení (2026-12-02): Nová služba `services/turnus_file_service.py` (resolve/vytvoření/přejmenování turnusového souboru, `compute_max_week` dle dvojice (ISO rok, týden)); zápisy výhradně do turnusového souboru; přejmenování pod `EXCEL_FILES_LOCK` + invalidace cache a synchronizace `file_name` v turnusy.json (`update_turnus_filename`). `test_weekly_files.py` přepsán na nový model (4 testy včetně přechodu roku).
+
+43. [x] [Šablona – config.py / excel/]
     Popis problému: Nahraná šablona (listy `ZÁLOHY` + `Týden`) má být jediným zdrojem, do kterého se NIKDY nezapisuje; nové soubory musí být její totožnou kopií. Současný `Config.EXCEL_AUTHORITATIVE_TEMPLATE_NAME = "Hodiny_Cap:vzor.xlsx"` obsahuje neplatný znak `:` (na Windows nevytváří soubor) a takový soubor neexistuje. V `excel/` navíc leží stará runtime data `Hodiny_Cap.xlsx` a `Hodiny_Cap_Tyden_0.xlsx`, které mají být podle zadání smazány (v projektu zůstane jen `Hodiny2026.xlsx` + nová šablona).
     Navržené řešení: Uložit nahranou šablonu jako `excel/Hodiny_Cap_vzor.xlsx` (výhradně read-only zdroj, kopírovat přes `shutil.copy2` pod zámkem); opravit config konstantu; smazat z gitu `excel/Hodiny_Cap.xlsx`, `excel/Hodiny_Cap_Tyden_0.xlsx`, `excel/temp_test_existing.xlsx`; zkontrolovat `.gitignore`, `app.py::_restore_runtime_data` (webhook) a `excel/metadata.json`, ať staré názvy souborů nezůstávají nikde odkazované.
     Ověření: V `excel/` zůstane jen `Hodiny2026.xlsx`, `Hodiny_Cap_vzor.xlsx` (+ metadata.json, popisy .md); aplikace i testy startují.
     Závislosti: nic
 
-44. [Tvorba turnusu – turnus_service.create_turnus / close_turnus]
+    Poznámka po dokončení (2026-12-02): Šablona uložena jako `excel/Hodiny_Cap_vzor.xlsx` (název odsouhlasen uživatelem), verzovaná přes výjimku v .gitignore; staré `Hodiny_Cap.xlsx`, `Hodiny_Cap_Tyden_0.xlsx`, `temp_test_existing.xlsx` smazány – v excel/ zůstává jen `Hodiny2026.xlsx` + šablona.
+
+44. [x] [Tvorba turnusu – turnus_service.create_turnus / close_turnus]
     Popis problému: `create_turnus` dnes jen zapíše záznam do `turnusy.json` – žádný soubor se nevytvoří. Zadání: při založení turnusu vznikne JEDEN soubor (kopie šablony) pojmenovaný podle týdne zadaného při zakládání, a to všechna data uživatele se do něj zapisují. `close_turnus` dnes archivuje `Config.EXCEL_TEMPLATE_NAME` (aktivní soubor), nikoli turnusový soubor.
     Navržené řešení: V `create_turnus` vytvořit turnusový soubor (viz 42), uložit jeho název do záznamu turnusu (`file_name`) i ISO týden startu; zároveň zapsat do listu `ZÁLOHY` názvy možností ze settings (viz 48), aby nový turnus odpovídal nastavení. `close_turnus` archivuje turnusový soubor a invaliduje cache.
     Ověření: Založení turnusu se startem v týdnu W → vznikne `Hodiny_Cap_W.xlsx` totožný se šablonou; ukončení vytvoří archiv z tohoto souboru.
     Závislosti: 42, 43, 48
 
-45. [Zápis pracovní doby – excel_manager.ulozit_pracovni_dobu / excel_week_service.ensure_week_sheet]
+    Poznámka po dokončení (2026-12-02): `create_turnus` vytváří kopii šablony `Hodiny_Cap_{ISO týden startu}.xlsx` (uloží `file_name` + `start_week`, zapíše názvy možností do listu ZÁLOHY), `close_turnus` archivuje turnusový soubor; nové `select_turnus_for_edit` (edit_turnus_id) umožňuje editaci uzavřeného turnusu.
+
+45. [x] [Zápis pracovní doby – excel_manager.ulozit_pracovni_dobu / excel_week_service.ensure_week_sheet]
     Popis problému: Zápis dnes jde do týdenního souboru i duplikátně do aktivního souboru. Nově se má zapisovat jen do turnusového souboru; listy pro pracovní dobu se kopírují z listu `Týden` a jmenují se `Týden (číslo týdne)`. Dvě pasti: (a) `ensure_week_sheet` dnes šablonu `Týden` PŘEJMENOVÁVÁ na `Týden N` pro první týden – tím by šablona listu z turnusového souboru zmizela; (b) data dnů v řádku 6 se při kopii nezapisují – zůstala by pevná data ze šablony (31.8.–6.9.2026) i pro jiné týdny.
     Navržené řešení: Odstranit duplicitní zápis do aktivního souboru; `ensure_week_sheet` vždy KOPIRUJE list `Týden` (deep copy se styly – existuje `copy_worksheet_deep`), šablonu nikdy nepřejmenovává; při vytvoření listu `Týden N` přepsat číslo týdne (B3/C3) a všech 7 dat v řádku 6 (B6–N6) podle cílového týdne; zachovat vzorec `P8 =SUM(B8:O8)`.
     Ověření: Zápis pro týden W vytvoří list `Týden W` se správnými daty, formáty, barvami a vzorcem; list `Týden` zůstane nezměněný.
     Závislosti: 42, 46
+
+    Poznámka po dokončení (2026-12-02): Jediný zápis do turnusového souboru; `ensure_week_sheet` VŽDY kopíruje list `Týden` (nikdy ho nepřejmenovává), přepisuje číslo týdne (B3) a všech 7 dat v řádku 6; vzorce přežívají (data_only=False, bod 46).
 
 46. [x] [Formule ničeny při zápisu – excel_manager.py:118 (`data_only=not read_only`) / zalohy_manager.py:68 (`data_only=True`)]
     Popis problému: Zapisovací cesty otevírají workbook s `data_only=True` – openpyxl pak při uložení VZORCE NAHRADÍ jejich vypočtenými hodnotami. Nová šablona je plná vzorců (`Týden` P8 `=SUM(B8:O8)`, `ZÁLOHY` F8 `=B8+D8`), které by první zápis zničil → podmínka „vytvořený soubor musí být totožný“ by se porušila hned při prvním zápisu.
@@ -530,25 +538,31 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po dokončení (2026-12-03): `excel_manager._get_workbook` i `zalohy_manager._get_active_workbook` nyní otevírají writable s `data_only=False` (`data_only=read_only`), takže vzorce přežijí; reporty čtou vypočtené hodnoty odděleně. Nový test `test_write_preserves_formulas` ověřuje, že vzorec `=C8+E8` přežije zápis zálohy.
 
-47. [Zálohy – zalohy_manager.add_or_update_employee_advance]
+47. [x] [Zálohy – zalohy_manager.add_or_update_employee_advance]
     Popis problému: Zálohy se dnes zapisují do aktivního souboru a hledají navíc staré týdenní soubory podle vzorů `Hodiny_Cap_Tyden_{week}.xlsx` / `Hodiny_Cap_Tyden_ČT.xlsx`. Nový model jednoho turnusového souboru tyto vzory nenaplňuje. Název listu je v nové šabloně `ZÁLOHY` (verzálky), config.json má `Zálohy` – case-insensitive lookup existuje jen v `zalohy_manager._get_real_sheet_name`, ne v `excel_config_service`.
     Navržené řešení: Zápis záloh směřovat do turnusového souboru (resolve přes 42); duplicity do týdenních kopií odstranit/harmonizovat; sjednotit case-insensitive práci s názvem listu `ZÁLOHY` napříč službami (případně config.json přepsat na skutečný název listu).
     Ověření: Záloha se zapíše do správného sloupce turnusového souboru, bez duplicitních zápisů; funguje i s názvem listu `ZÁLOHY`.
     Závislosti: 42, 43
 
+    Poznámka po dokončení (2026-12-02): Zálohy se zapisují jen do turnusového souboru (guard → NO_TURNUS_MESSAGE), duplicitní zápis do týdenních souborů odstraněn; `_sheet_matches` case-insensitive, config.json sjednocen na `ZÁLOHY`.
+
 ## 🟡 Doporučené (zadání: šablona Hodiny_Cap – 2026-12-03)
 
-48. [Nastavení – blueprints/settings.py / services/settings_service / templates/settings_page.html]
+48. [x] [Nastavení – blueprints/settings.py / services/settings_service / templates/settings_page.html]
     Popis problému: Chybí možnost zadat hodnoty buněk B6 a D6 v listu `ZÁLOHY` (názvy možností záloh). Zadání: nastavitelné v Nastavení. (Možnosti 3/4 zrušeny – viz 50.)
     Navržené řešení: Nová sekce „Možnosti záloh (list ZÁLOHY)“ se 2 poli; uložit do `settings.json` (např. `advance_options: [2 hodnoty]`); při uložení zapsat hodnoty do buněk B6/D6 turnusového souboru; při vytvoření nového turnusu (44) je přenést i do jeho kopie šablony.
     Ověření: Vyplněné názvy se objeví v buňkách šablony i v rozbalovacím seznamu na Zálohách.
     Závislosti: 42, 44
 
-49. [Výběr možností – zalohy_manager.get_option_names / templates/zalohy.html]
+    Poznámka po dokončení (2026-12-02): Nová karta „Možnosti záloh (list ZÁLOHY)“ v Nastavení (2 pole → settings `advance_options`), po uložení zápis do B6/D6 (`ulozit_nazvy_moznosti`), hodnoty se přenášejí i do nově založeného turnusu.
+
+49. [x] [Výběr možností – zalohy_manager.get_option_names / templates/zalohy.html]
     Popis problému: Dnes `get_option_names` vrací právě 2 možnosti (B6/D6) – dle rozhodnutí v bodu 50 už neexistují možnosti 3/4. Zbývá doriešit chování, když uživatel B6/D6 nevyplní (fallback na „Option 1/2“ dnes funguje – ponechat).
     Navržené řešení: Ponechat fallback na „Option 1/2“ pro prázdné B6/D6; dropdown zobrazuje přesně 2 možnosti; staré záznamy „Option 3/4“ v historii se odmítnou s českou chybou (implementováno: `_resolve_option_index` → ValueError).
     Ověření: Formulář nabízí 2 možnosti; zápis zrušené možnosti skončí srozumitelnou chybou.
     Závislosti: 48
+
+    Poznámka po dokončení (2026-12-02): Dropdown nabízí přesně 2 možnosti (B6/D6) s fallbackem „Option 1/2“ pro prázdné buňky; zápis zrušených „Option 3/4“ končí srozumitelnou českou chybou (ValueError).
 
 50. [x] [Konflikt šablony – list ZÁLOHY, buňky F6/H6]
     Popis problému: V nahrané šabloně jsou F5:F7 a G5:G7 SLOUPČENÉ buňky s hlavičkami „€ CELKEM €“ / „Kč CELKEM Kč“ a F8 obsahuje vzorec `=B8+D8` (součet EUR za zaměstnance). Plánované buňky pro možnost 3 (F6) a 4 (H6) tedy kolidují: zápis do F6 narazí na MergedCell a koncept přepíše logiku součtů. (G8 přitom vzorec `=C8+E8` nemá – nesymetrie.)
@@ -558,40 +572,52 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
     Poznámka po rozhodnutí (2026-12-03): Uživatel rozhodl – možnosti 3 a 4 ÚPLNĚ zrušit, ponechat jen 1 a 2 (B6/D6, částky EUR B/D, Kč C/E). Sloupce CELKEM (F5:F7/G5:G7, vzorec F8 `=B8+D8`) zůstávají beze změny – konflikt odpadl. Implementováno: config.json (option_type B6/D6, amount_eur B8/D8, amount_czk C8/E8), config.py jen 2 defaulty, zalohy_manager jen 2 možnosti; zápis zrušené „Option 3/4“ → ValueError. Test `test_cancelled_options_rejected` + `test_advance_options_and_currencies` upraven.
 
-51. [Přechod roku – excel_week_service / turnus_file_service]
+51. [x] [Přechod roku – excel_week_service / turnus_file_service]
     Popis problému: „Nejvyšší číslo týdne v souboru“ podle ISO týdne selže při přechodu roku – týden 1 nového roku je menší než 52/53 a název `Hodiny_Cap_52-1` je matoucí/nesmyslný.
     Navržené řešení: Interně sledovat dvojici (ISO rok, týden) (např. z listů `Týden N` + data v řádku 6); název souboru buď ponechat bez roku (s jasnou definicí max týdne), nebo rozšířit o rok – odsouhlasit s uživatelem.
     Ověření: Turnus začínající v týdnu 52 + zápis do týdne 1 následujícího roku.
     Závislosti: 42, 45
 
-52. [Stav bez aktivního turnusu – app.py / blueprints]
+    Poznámka po dokončení (2026-12-02): Rozhodnutí uživatele: rok v názvu jen při přechodu roku (`Hodiny_Cap_52-1_2027.xlsx`). Opraven bug v `build_turnus_filename` (cross-year nepodléhá podmínce max_week <= start_week). Test `test_prechod_roku_doda_rok_do_nazvu_souboru`.
+
+52. [x] [Stav bez aktivního turnusu – app.py / blueprints]
     Popis problému: Dnes veškeré čtení, reporty i zálohy vycházejí z aktivního `Hodiny_Cap.xlsx`. Po smazání starých souborů (43) a přechodu na turnusové soubory (42) bez aktivního turnusu žádný zapisovaný soubor neexistuje – UI by padalo na FileNotFoundError.
     Navržené řešení: Dashboard, reporty, kalendář i zálohy zobrazí informativní stav „Není aktivní turnus – založte nejprve turnus“ (flash + prázdný stav), validace vstupů záznamů bez aktivního turnusu.
     Ověření: Čistá instalace bez turnusu → žádná 500, srozumitelná výzva k založení turnusu.
     Závislosti: 42, 43
 
-53. [Reporty a preview – excel_view_service / main_service.build_dashboard_context / api_service]
+    Poznámka po dokončení (2026-12-02): Rozhodnutí uživatele: bez aktivního/vybraného turnusu jsou zápisy zamčené hláškou „Založte nebo vyberte turnus k úpravě.“; UI (Dashboard, Zapsat dobu, Zálohy, Turnusy) ukazuje banner s odkazem na založení turnusu a výběr uzavřeného turnusu k úpravě (POST /turnusy/vybrat). Test `test_close_turnus_and_block_subsequent_entries` upraven dle nového chování.
+
+53. [x] [Reporty a preview – excel_view_service / main_service.build_dashboard_context / api_service]
     Popis problému: `get_current_week_data`, excel viewer i REST API čtou z aktivního souboru / starých názvů souborů.
     Navržené řešení: Přesměrovat na aktuální týden turnusového souboru (nejvyšší existující list `Týden N`, resp. rozsah z názvu souboru).
     Ověření: Dashboard, viewer i API zobrazují data z turnusového souboru.
     Závislosti: 42
 
+    Poznámka po dokončení (2026-12-02): Dashboard, viewer, API i reporty čtou přes dynamické `active_filename`/`resolve_edit_filename()` z aktivního nebo vybraného turnusového souboru (max. existující list `Týden N`).
+
 ## 🟢 Drobnosti (zadání: šablona Hodiny_Cap – 2026-12-03)
 
-54. [config.json – projects.project_name]
+54. [x] [config.json – projects.project_name]
     Popis problému: Mapuje `B4`, což je v nové šabloně popisek „NÁZEV PROJEKTU :“ (zápis ho přepíše kombinovaným textem). Skutečný slot pro název projektu je merged `I4:P4` (I4 prázdný).
     Navržené řešení: Doplnit/přehodit mapping na `I4` (kód už I4 zapisuje „čistě“ bez prefixu).
     Ověření: Název projektu z turnusu se objeví v I4, popisek B4 zůstane.
     Závislosti: 43
 
-55. [Šablona ZÁLOHY – chybějící vzorec G8]
+    Poznámka po dokončení (2026-12-02): config.json `projects.project_name` přemapováno na `I4` (merged I4:P4); popisek B4 zůstává zachován.
+
+55. [x] [Šablona ZÁLOHY – chybějící vzorec G8]
     Popis problému: F8 má vzorec EUR CELKEM `=B8+D8`, ale G8 (Kč CELKEM) vzorec `=C8+E8` nemá.
     Navržené řešení: Doplnit `=C8+E8` do šablony `Hodiny_Cap_vzor.xlsx` při jejím zavedení (bod 43), ať kopie pro turnusy obsahují správné součty.
     Ověření: Součty EUR i Kč v šabloně a jejích kopiích fungují.
     Závislosti: 43
 
-56. [Názvy listů – config.EXCEL_ADVANCES_SHEET_NAME = "Zálohy" vs. šablona "ZÁLOHY"]
+    Poznámka po dokončení (2026-12-02): Do šablony `Hodiny_Cap_vzor.xlsx` doplněn chybějící vzorec G8 `=C8+E8` (kopie pro turnusy ho dědí).
+
+56. [x] [Názvy listů – config.EXCEL_ADVANCES_SHEET_NAME = "Zálohy" vs. šablona "ZÁLOHY"]
     Popis problému: Konstanta i config.json používají „Zálohy“, šablona má „ZÁLOHY“; case-insensitive převod umí jen `zalohy_manager._get_real_sheet_name`, zbytek (excel_manager, excel_config_service, excel_week_service) ne.
     Navržené řešení: Sjednotit – buď config/konstantu přepsat na „ZÁLOHY“, nebo zavést centrální helper pro case-insensitive lookup listu.
     Ověření: Žádná služba nepadá na názvu listu v jiné velikosti písmen.
     Závislosti: 43, 47
+
+    Poznámka po dokončení (2026-12-02): `Config.EXCEL_ADVANCES_SHEET_NAME = "ZÁLOHY"`, config.json sjednocen (8×), case-insensitive lookup v `_sheet_matches` i `_find_advances_sheet` – služby nespadnou na jiné velikosti písmen.

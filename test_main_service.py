@@ -2,10 +2,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from services import main_service
 from services.main_service import save_time_entry
 
 
-def test_save_time_entry_raises_when_excel_write_fails():
+def test_save_time_entry_raises_when_excel_write_fails(monkeypatch):
+    monkeypatch.setattr(main_service, "resolve_edit_filename", lambda: "Hodiny_Cap.xlsx")
     excel_manager = Mock()
     excel_manager.ulozit_pracovni_dobu.return_value = False
     hodiny2025_manager = Mock()
@@ -26,7 +28,8 @@ def test_save_time_entry_raises_when_excel_write_fails():
     hodiny2025_manager.zapis_pracovni_doby.assert_not_called()
 
 
-def test_save_time_entry_does_not_double_write_hodiny2025_on_success():
+def test_save_time_entry_does_not_double_write_hodiny2025_on_success(monkeypatch):
+    monkeypatch.setattr(main_service, "resolve_edit_filename", lambda: "Hodiny_Cap.xlsx")
     excel_manager = Mock()
     excel_manager.ulozit_pracovni_dobu.return_value = True
     hodiny2025_manager = Mock()
@@ -55,7 +58,8 @@ def test_save_time_entry_does_not_double_write_hodiny2025_on_success():
     hodiny2025_manager.zapis_pracovni_doby.assert_not_called()
 
 
-def test_save_time_entry_passes_work_description_to_excel():
+def test_save_time_entry_passes_work_description_to_excel(monkeypatch):
+    monkeypatch.setattr(main_service, "resolve_edit_filename", lambda: "Hodiny_Cap.xlsx")
     excel_manager = Mock()
     excel_manager.ulozit_pracovni_dobu.return_value = True
     hodiny2025_manager = Mock()
@@ -83,7 +87,8 @@ def test_save_time_entry_passes_work_description_to_excel():
     )
 
 
-def test_save_time_entry_raises_when_free_day_excel_write_fails():
+def test_save_time_entry_raises_when_free_day_excel_write_fails(monkeypatch):
+    monkeypatch.setattr(main_service, "resolve_edit_filename", lambda: "Hodiny_Cap.xlsx")
     excel_manager = Mock()
     excel_manager.ulozit_pracovni_dobu.return_value = False
     hodiny2025_manager = Mock()

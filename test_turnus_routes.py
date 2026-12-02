@@ -66,6 +66,8 @@ def turnus_client(tmp_path, monkeypatch):
                 "created_at": "2026-11-10T00:00:00",
                 "closed_at": None,
                 "archive_file": None,
+                "file_name": Config.EXCEL_TEMPLATE_NAME,
+                "start_week": 46,
             }
         ],
     }
@@ -143,9 +145,31 @@ def test_close_turnus_and_block_subsequent_entries(turnus_client):
     assert res_after.status_code == 400
     data_after = res_after.get_json()
     assert data_after["success"] is False
-    assert "byl ukončen k 15.11.2026. Po tomto datu nelze zapisovat údaje" in data_after["error"]
+    assert "Založte nebo vyberte turnus k úpravě" in data_after["error"]
 
-    # 2. Zápis na 2026-11-14 (v rámci již uzavřeného turnusu) MUSÍ BÝT POVOLEN (doplnění)
+    # 2. Zápis na 2026-11-14 (v rámci již uzavřeného turnusu) je ZAMČENÝ,
+    #    dokud si uživatel turnus nevybere k úpravě (rozhodnutí č. 3).
+    res_during = turnus_client.post(
+        "/api/quick_time_entry",
+        json={
+            "date": "2026-11-14",
+            "start_time": "08:00",
+            "end_time": "16:00",
+            "lunch_duration": "1.0",
+            "is_free_day": False,
+        },
+    )
+    assert res_during.status_code == 400
+    assert "Založte nebo vyberte turnus k úpravě" in res_during.get_json()["error"]
+
+    # 3. Po výběru uzavřeného turnusu k úpravě je zápis povolen (doplnění historie).
+    res_select = turnus_client.post(
+        "/turnusy/vybrat",
+        data={"turnus_id": "turnus_test"},
+        follow_redirects=True,
+    )
+    assert res_select.status_code == 200
+
     res_during = turnus_client.post(
         "/api/quick_time_entry",
         json={

@@ -124,6 +124,11 @@
             <span class="badge-modern {% if excel_exists %}badge-success{% else %}badge-warning{% endif %}">
                 {{ "Excel Aktivní" if excel_exists else "Excel chybí" }}
             </span>
+            {% if not has_editable_turnus %}
+            <a href="{{ url_for('turnus.turnusy_view') }}" class="badge-modern badge-warning text-decoration-none">
+                🔒 Založte nebo vyberte turnus k úpravě
+            </a>
+            {% endif %}
             <span class="badge-modern badge-primary"
                 style="background: rgba(0, 78, 163, 0.1); color: var(--text-accent);">
                 Týden {{ week_number }}

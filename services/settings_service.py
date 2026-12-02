@@ -306,33 +306,27 @@ def get_default_dynamic_config():
     """Vrátí výchozí dynamické mapování odpovídající standardním šablonám."""
     return {
         "weekly_time": {
-            "employee_name": [{"file": "Hodiny_Cap.xlsx", "sheet": "Týden", "cell": "A8"}],
-            "date": [{"file": "Hodiny_Cap.xlsx", "sheet": "Týden", "cell": "B80"}],
-            "start_time": [{"file": "Hodiny_Cap.xlsx", "sheet": "Týden", "cell": "B7"}],
-            "end_time": [{"file": "Hodiny_Cap.xlsx", "sheet": "Týden", "cell": "C7"}],
+            "employee_name": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "Týden", "cell": "A8"}],
+            "date": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "Týden", "cell": "B6"}],
+            "start_time": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "Týden", "cell": "B7"}],
+            "end_time": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "Týden", "cell": "C7"}],
             "lunch_duration": [],
-            "total_hours": [{"file": "Hodiny_Cap.xlsx", "sheet": "Týden", "cell": "B8"}],
+            "total_hours": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "Týden", "cell": "B8"}],
         },
         "advances": {
-            "employee_name": [{"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "A8"}],
+            "employee_name": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "A8"}],
             "amount_eur": [
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "B8"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "D8"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "F8"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "H8"},
+                {"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "B8"},
+                {"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "D8"},
             ],
             "amount_czk": [
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "C8"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "E8"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "G8"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "I8"},
+                {"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "C8"},
+                {"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "E8"},
             ],
-            "date": [{"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "Z8"}],
+            "date": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "Z8"}],
             "option_type": [
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "B80"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "D80"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "F80"},
-                {"file": "Hodiny_Cap.xlsx", "sheet": "Zálohy", "cell": "H80"},
+                {"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "B6"},
+                {"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "ZÁLOHY", "cell": "D6"},
             ],
         },
         "monthly_time": {
@@ -347,7 +341,7 @@ def get_default_dynamic_config():
             "total_all_employees": [],
         },
         "projects": {
-            "project_name": [{"file": "Hodiny_Cap.xlsx", "sheet": "Týden", "cell": "B4"}],
+            "project_name": [{"file": Config.EXCEL_TEMPLATE_NAME, "sheet": "Týden", "cell": "I4"}],
             "start_date": [],
             "end_date": [],
         },

@@ -14,6 +14,7 @@ from openpyxl.cell.cell import MergedCell
 from config import Config
 from services.excel_config_service import get_configured_cells
 from services.file_locks import EXCEL_FILES_LOCK
+from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
 
 try:
     from utils.logger import setup_logger
@@ -27,21 +28,39 @@ except ImportError:
 class ZalohyManager:
     """Spravuje a aktualizuje list 'Zálohy' v hlavním Excel souboru."""
 
-    def __init__(self, base_path, excel_manager=None):
-        """base_path: adresář s hlavním souborem Hodiny_Cap.xlsx.
+    def __init__(self, base_path, excel_manager=None, active_filename=None):
+        """base_path: adresář s turnusovými Excel soubory a šablonou.
 
-        excel_manager: pokud je předán, zápisy do hlavního souboru jdou přes
-        sdílenou workbook cache ExcelManageru (jedna.cache = žádné ztracené zápisy).
+        excel_manager: pokud je předán, zápisy do turnusového souboru jdou přes
+        sdílenou workbook cache ExcelManageru (jedna cache = žádné ztracené zápisy).
+        active_filename: volitelný pevný název souboru (testy/integrace).
         """
         self.base_path = Path(base_path)
-        self.active_filename = Config.EXCEL_TEMPLATE_NAME
-        self.active_file_path = self.base_path / self.active_filename
         self.excel_manager = excel_manager
+        self._active_filename_override = active_filename
         self.zalohy_sheet_name = Config.EXCEL_ADVANCES_SHEET_NAME
         self.employee_start_row = Config.EXCEL_EMPLOYEE_START_ROW
         self.valid_currencies = ["EUR", "CZK"]
         self.date_column_index = 26
-        logger.info("ZalohyManager inicializován pro soubor: %s", self.active_file_path)
+        logger.info("ZalohyManager inicializován pro adresář: %s", self.base_path)
+
+    @property
+    def active_filename(self):
+        """Název aktuálně upravovaného souboru (turnusový soubor, fallback šablona pro čtení)."""
+        if self._active_filename_override:
+            return self._active_filename_override
+        return resolve_edit_filename() or Config.EXCEL_TEMPLATE_NAME
+
+    @property
+    def active_file_path(self):
+        """Cesta k aktuálně upravovanému Excel souboru."""
+        return self.base_path / self.active_filename
+
+    def _resolve_target_filename(self):
+        """Název souboru pro zápis; None pokud není co upravovat."""
+        if self._active_filename_override:
+            return self._active_filename_override
+        return resolve_edit_filename()
 
     def _load_dynamic_config(self):
         """Načte dynamickou konfiguraci pro ukládání do XLSX souborů."""
@@ -165,7 +184,10 @@ class ZalohyManager:
             self._validate_inputs(employee_name, amount, currency, date)
             old_amount = float(old_record["amount"]) if old_record and "amount" in old_record else None
 
-            # 1. Zápis do hlavního souboru (Hodiny_Cap.xlsx)
+            if not self._resolve_target_filename():
+                raise ValueError(NO_TURNUS_MESSAGE)
+
+            # 1. Zápis do turnusového souboru
             if self.excel_manager is not None:
                 with EXCEL_FILES_LOCK, self.excel_manager.workbook(self.active_filename) as cached_workbook:
                     self._write_advance_to_sheet(
@@ -180,39 +202,6 @@ class ZalohyManager:
                     self._save_workbook(workbook)
                     workbook.close()
                     workbook = None
-
-            # 2. Zápis do týdenního souboru (Hodiny_Cap_Tyden_{week_number}.xlsx nebo Hodiny_Cap_Tyden_ČT.xlsx)
-            try:
-                date_obj = datetime.strptime(date, "%Y-%m-%d")
-                week_number = date_obj.isocalendar().week
-
-                possible_weekly_files = [
-                    self.base_path / f"Hodiny_Cap_Tyden_{week_number}.xlsx",
-                    self.base_path / f"Hodiny_Cap_Tyden{week_number}.xlsx",
-                    self.base_path / "Hodiny_Cap_Tyden_ČT.xlsx",
-                ]
-                for w_file in possible_weekly_files:
-                    if w_file.exists():
-                        try:
-                            if self.excel_manager is not None:
-                                with EXCEL_FILES_LOCK, self.excel_manager.workbook(w_file.name) as wb_w:
-                                    if self._write_advance_to_sheet(
-                                        wb_w, employee_name, amount, currency, option, date, old_amount=old_amount
-                                    ):
-                                        logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
-                            else:
-                                with EXCEL_FILES_LOCK:
-                                    wb_w = load_workbook(filename=w_file, read_only=False)
-                                    if self._write_advance_to_sheet(
-                                        wb_w, employee_name, amount, currency, option, date, old_amount=old_amount
-                                    ):
-                                        wb_w.save(w_file)
-                                        logger.info("Záloha zapsána i do týdenního souboru %s", w_file.name)
-                                    wb_w.close()
-                        except Exception as w_err:
-                            logger.error("Chyba při zápisu zálohy do týdenního souboru %s: %s", w_file.name, w_err)
-            except Exception as week_err:
-                logger.error("Chyba při zpracování týdenního souboru záloh: %s", week_err)
 
             # 3. Synchronizace do souboru Hodiny2026.xlsx (list XXcash26)
             try:
@@ -312,8 +301,45 @@ class ZalohyManager:
                 date_cell.number_format = "DD.MM.YYYY"
                 logger.info("Datum zapsáno na řádek %d, sloupec %d (původní logika)", row, self.date_column_index)
 
+    def ulozit_nazvy_moznosti(self, names):
+        """Zapíše názvy možností záloh do buněk B6/D6 listu ZÁLOHY turnusového souboru."""
+        workbook = None
+        try:
+            if not self._resolve_target_filename():
+                return False
+            clean_names = [(str(name).strip() if name else "") for name in list(names)[:2]]
+            while len(clean_names) < 2:
+                clean_names.append("")
+            if self.excel_manager is not None:
+                with EXCEL_FILES_LOCK, self.excel_manager.workbook(self.active_filename) as workbook:
+                    self._write_option_names_to_sheet(workbook, clean_names)
+            else:
+                with EXCEL_FILES_LOCK:
+                    workbook = self._get_active_workbook(read_only=False)
+                    self._write_option_names_to_sheet(workbook, clean_names)
+                    self._save_workbook(workbook)
+                    workbook.close()
+                    workbook = None
+            return True
+        except (FileNotFoundError, ValueError, IOError) as e:
+            logger.error("Chyba při zápisu názvů možností záloh: %s", e, exc_info=True)
+            return False
+        finally:
+            if workbook:
+                workbook.close()
+
+    def _write_option_names_to_sheet(self, workbook, names):
+        real_sheet_name = self._get_real_sheet_name(workbook, self.zalohy_sheet_name)
+        if real_sheet_name not in workbook.sheetnames:
+            raise ValueError(f"List '{self.zalohy_sheet_name}' v souboru '{self.active_filename}' neexistuje.")
+        sheet = workbook[real_sheet_name]
+        for column, name in zip((2, 4), names):
+            cell = sheet.cell(row=6, column=column)
+            if not isinstance(cell, MergedCell):
+                cell.value = name or None
+
     def get_option_names(self):
-        """Názvy 4 možností čtené z buněk (fallback na default)."""
+        """Názvy 2 možností čtené z buněk B6/D6 (fallback na default)."""
         default_options = (
             Config.DEFAULT_ADVANCE_OPTION_1,
             Config.DEFAULT_ADVANCE_OPTION_2,

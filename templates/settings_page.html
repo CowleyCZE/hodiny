@@ -292,6 +292,36 @@
                             class="form-control-modern" required>
                     </div>
                 </div>
+
+                {# Advance Options Card #}
+                <div class="glass-card animate-fadeInUp">
+                    <h3 class="mb-4">💰 Možnosti záloh (list ZÁLOHY)</h3>
+                    <p class="small text-muted">
+                        Názvy možností se zapisují do buněk B6 a D6 listu ZÁLOHY turnusového souboru
+                        a zobrazují se ve výběru při zadávání zálohy zaměstnanci.
+                        Nevyplněná možnost se ve výběru nezobrazí.
+                    </p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="form-group-modern">
+                                <label for="advance_option_1" class="form-label-modern">Možnost 1 (buňka B6)</label>
+                                <input type="text" id="advance_option_1" name="advance_option_1"
+                                    class="form-control-modern"
+                                    placeholder="např. Přední strana"
+                                    value="{{ request.form['advance_option_1'] if request.form else (settings.advance_options[0] if settings.advance_options else '') }}">
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group-modern">
+                                <label for="advance_option_2" class="form-label-modern">Možnost 2 (buňka D6)</label>
+                                <input type="text" id="advance_option_2" name="advance_option_2"
+                                    class="form-control-modern"
+                                    placeholder="např. Zadní strana"
+                                    value="{{ request.form['advance_option_2'] if request.form else (settings.advance_options[1] if settings.advance_options|length > 1 else '') }}">
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="mt-4 animate-fadeInUp" style="animation-delay: 0.3s;">

@@ -21,7 +21,7 @@ def test_invalidate_workbook_zahodi_cache_bez_ukladani(tmp_path):
     template = tmp_path / "Hodiny_Cap.xlsx"
     _write_workbook(template, "A")
 
-    manager = ExcelManager(tmp_path)
+    manager = ExcelManager(tmp_path, active_filename="Hodiny_Cap.xlsx")
     with manager._get_workbook() as wb:
         wb.active["A1"] = "B"
     assert str(manager.active_file_path.absolute()) in manager._workbook_cache
@@ -39,7 +39,7 @@ def test_close_cached_workbooks_bez_obsahu_cache_neprepise_disk(tmp_path):
     template = tmp_path / "Hodiny_Cap.xlsx"
     _write_workbook(template, "A")
 
-    manager = ExcelManager(tmp_path)
+    manager = ExcelManager(tmp_path, active_filename="Hodiny_Cap.xlsx")
     with manager._get_workbook() as wb:
         wb.active["A1"] = "B"
     _write_workbook(template, "C")
@@ -72,6 +72,30 @@ def backup_client(tmp_path, monkeypatch):
         json.dumps({"zamestnanci": ["Jan Test"], "vybrani_zamestnanci": ["Jan Test"]}),
         encoding="utf-8",
     )
+
+    # Aktivní turnus (nový model souborů – zápisy míří do turnusového souboru)
+    monkeypatch.setattr(Config, "TURNUSY_FILE_PATH", data_path / "turnusy.json")
+    turnus_data = {
+        "active_turnus_id": "turnus_test",
+        "edit_turnus_id": None,
+        "turnusy": [
+            {
+                "id": "turnus_test",
+                "name": "Test Turnus",
+                "firma": "Test Firma",
+                "mesto": "Test Mesto",
+                "start_date": "2026-01-01",
+                "end_date": None,
+                "status": "active",
+                "created_at": "2026-01-01T00:00:00",
+                "closed_at": None,
+                "archive_file": None,
+                "file_name": Config.EXCEL_TEMPLATE_NAME,
+                "start_week": 1,
+            }
+        ],
+    }
+    (data_path / "turnusy.json").write_text(json.dumps(turnus_data), encoding="utf-8")
 
     active = excel_path / Config.EXCEL_TEMPLATE_NAME
     _write_workbook(active, "A")

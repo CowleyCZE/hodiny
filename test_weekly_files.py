@@ -1,146 +1,168 @@
-"""Test the new weekly file functionality."""
+"""Testy nového modelu souborů: jeden soubor na celý turnus.
 
-import tempfile
-import unittest
+Model:
+ - Šablona `Hodiny_Cap_vzor.xlsx` je read-only zdroj, nikdy se do ní nezapisuje.
+ - Založení turnusu vytvoří totožnou kopii šablony `Hodiny_Cap_{týden}.xlsx`.
+ - Zápis do pozdějšího týdne přejmenuje soubor na `Hodiny_Cap_{start}-{max}.xlsx`
+   (při přechodu roku navíc `_{rok}`).
+"""
+
+import json
+from datetime import date, datetime
+
 import pytest
-from pathlib import Path
-
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from config import Config
 from excel_manager import ExcelManager
+from services.turnus_file_service import (
+    NO_TURNUS_MESSAGE,
+    create_turnus_file,
+)
 
 pytestmark = pytest.mark.integration
 
 
-class TestWeeklyFileFunctionality(unittest.TestCase):
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.temp_path = Path(self.temp_dir.name)
+@pytest.fixture
+def weekly_env(tmp_path, monkeypatch):
+    """Izolované prostředí: šablona + adresáře + monkeypatch Config cest."""
+    data_path = tmp_path / "data"
+    excel_path = tmp_path / "excel"
+    data_path.mkdir(parents=True, exist_ok=True)
+    excel_path.mkdir(parents=True, exist_ok=True)
 
-        # Create template file
-        template_path = self.temp_path / Config.EXCEL_TEMPLATE_NAME
-        wb = Workbook()
-        wb.create_sheet(Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME)  # "Týden"
-        wb.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)  # "Zálohy"
-        if "Sheet" in wb.sheetnames:
-            wb.remove(wb["Sheet"])
-        wb.save(template_path)
+    monkeypatch.setattr(Config, "DATA_PATH", data_path)
+    monkeypatch.setattr(Config, "EXCEL_BASE_PATH", excel_path)
+    monkeypatch.setattr(Config, "BACKUP_PATH", tmp_path / "backups")
+    monkeypatch.setattr(Config, "SETTINGS_FILE_PATH", data_path / "settings.json")
+    monkeypatch.setattr(Config, "TURNUSY_FILE_PATH", data_path / "turnusy.json")
 
-        self.excel_manager = ExcelManager(self.temp_path)
+    template_path = excel_path / Config.EXCEL_TEMPLATE_NAME
+    wb = Workbook()
+    wb.active.title = Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME
+    wb.create_sheet(Config.EXCEL_ADVANCES_SHEET_NAME)
+    wb.save(template_path)
+    wb.close()
 
-    def tearDown(self):
-        self.temp_dir.cleanup()
+    return {"data_path": data_path, "excel_path": excel_path, "template_path": template_path}
 
-    def test_weekly_file_creation_from_template(self):
-        """Test that first weekly file is created from template."""
-        # Week 1 should be created from template
-        result = self.excel_manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:00", "1.0", ["Test Employee"])
 
-        self.assertTrue(result)
+def _write_turnus_json(env, file_name, start_week=2, start_date="2025-01-06"):
+    env["data_path"].mkdir(parents=True, exist_ok=True)
+    data = {
+        "active_turnus_id": "turnus_test",
+        "edit_turnus_id": None,
+        "turnusy": [
+            {
+                "id": "turnus_test",
+                "name": "Test Turnus",
+                "start_date": start_date,
+                "end_date": None,
+                "status": "active",
+                "file_name": file_name,
+                "start_week": start_week,
+            }
+        ],
+    }
+    (env["data_path"] / "turnusy.json").write_text(json.dumps(data), encoding="utf-8")
 
-        # Check that weekly file was created
-        weekly_file = self.temp_path / "Hodiny_Cap_Tyden_2.xlsx"
-        self.assertTrue(weekly_file.exists())
 
-        # Verify file contains "Týden 2" sheet
-        from openpyxl import load_workbook
+def test_zapis_bez_turnusu_je_zamcen(weekly_env):
+    """Bez turnusy.json (žádný aktivní ani vybraný turnus) zápis selže s hláškou zámku."""
+    manager = ExcelManager(weekly_env["excel_path"])
 
-        wb = load_workbook(weekly_file)
-        self.assertIn("Týden 2", wb.sheetnames)
+    with pytest.raises(ValueError) as exc_info:
+        manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:00", "1.0", ["Test Employee"])
+
+    assert NO_TURNUS_MESSAGE in str(exc_info.value)
+
+
+def test_zapis_vytvori_list_tyden_z_kopie_sablony(weekly_env):
+    """Zápis do turnusového souboru vytvoří list 'Týden N' a zapíše data; šablona zůstane netčná."""
+    env = weekly_env
+    template_before = env["template_path"].read_bytes()
+
+    filename = create_turnus_file(2)
+    assert filename == "Hodiny_Cap_2.xlsx"
+
+    turnus_path = env["excel_path"] / filename
+    assert turnus_path.exists()
+    assert turnus_path.read_bytes() == template_before, "Kopie šablony musí být totožná."
+
+    _write_turnus_json(env, filename)
+    manager = ExcelManager(env["excel_path"])
+    assert manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:30", "0.5", ["Test Employee"]) is True
+
+    wb = load_workbook(turnus_path)
+    try:
+        sheet_name = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} 2"
+        assert sheet_name in wb.sheetnames
+        ws = wb[sheet_name]
+
+        b6 = ws.cell(row=6, column=2).value
+        if isinstance(b6, datetime):
+            b6 = b6.date()
+        assert b6 == date(2025, 1, 6)
+
+        assert ws["A8"].value == "Test Employee"
+        assert ws["B8"].value == 8.0
+    finally:
         wb.close()
 
-    def test_weekly_file_creation_from_previous_week(self):
-        """Test that subsequent weekly files are created from previous week."""
-        # Create week 1
-        self.excel_manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:00", "1.0", ["Employee1"])
+    assert env["template_path"].read_bytes() == template_before, "Šablona se při zápise nesmí měnit."
 
-        # Create week 2 - should copy from week 1
-        result = self.excel_manager.ulozit_pracovni_dobu("2025-01-13", "09:00", "17:00", "1.0", ["Employee2"])
 
-        self.assertTrue(result)
+def test_zapis_do_pozdejsiho_tydna_přejmenuje_soubor(weekly_env):
+    """Zápis do týdne 3 přejmenuje Hodiny_Cap_2.xlsx na Hodiny_Cap_2-3.xlsx a synchronizuje turnusy.json."""
+    env = weekly_env
+    filename = create_turnus_file(2)
+    _write_turnus_json(env, filename)
 
-        # Check both files exist
-        week1_file = self.temp_path / "Hodiny_Cap_Tyden_2.xlsx"
-        week2_file = self.temp_path / "Hodiny_Cap_Tyden_3.xlsx"
+    manager = ExcelManager(env["excel_path"])
+    assert manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:00", "1.0", ["Employee1"]) is True
+    assert manager.ulozit_pracovni_dobu("2025-01-13", "09:00", "17:00", "1.0", ["Employee2"]) is True
 
-        self.assertTrue(week1_file.exists())
-        self.assertTrue(week2_file.exists())
+    new_path = env["excel_path"] / "Hodiny_Cap_2-3.xlsx"
+    assert new_path.exists(), "Soubor měl být přejmenován na Hodiny_Cap_2-3.xlsx."
+    assert not (env["excel_path"] / "Hodiny_Cap_2.xlsx").exists()
 
-    def test_weekly_file_naming_format(self):
-        """Test that weekly files follow correct naming format."""
-        # Test different weeks
-        test_dates = [
-            ("2025-01-06", "Hodiny_Cap_Tyden_2.xlsx"),  # Week 2
-            ("2025-06-16", "Hodiny_Cap_Tyden_25.xlsx"),  # Week 25
-            ("2025-12-29", "Hodiny_Cap_Tyden_1.xlsx"),  # Week 1 (end of year)
-        ]
+    data = json.loads((env["data_path"] / "turnusy.json").read_text(encoding="utf-8"))
+    assert data["turnusy"][0]["file_name"] == "Hodiny_Cap_2-3.xlsx"
 
-        for date_str, expected_filename in test_dates:
-            result = self.excel_manager.ulozit_pracovni_dobu(date_str, "08:00", "16:00", "1.0", ["Test Employee"])
-            self.assertTrue(result)
+    assert manager.ulozit_pracovni_dobu("2025-01-14", "08:00", "16:00", "1.0", ["Employee1"]) is True
 
-            expected_path = self.temp_path / expected_filename
-            self.assertTrue(expected_path.exists(), f"Expected file {expected_filename} not found")
-
-    def test_template_preservation(self):
-        """Test that original template is preserved."""
-        original_template = self.temp_path / Config.EXCEL_TEMPLATE_NAME
-        original_size = original_template.stat().st_size
-
-        # Create weekly file
-        self.excel_manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:00", "1.0", ["Test Employee"])
-
-        # Template should still exist and be unchanged
-        self.assertTrue(original_template.exists())
-        # Note: Size might change slightly due to metadata updates, so we check it's roughly the same
-        new_size = original_template.stat().st_size
-        self.assertAlmostEqual(original_size, new_size, delta=1000)
-
-    def test_authoritative_template_mapping_writes_start_end_hours_and_date(self):
-        self.excel_manager.current_project_name = "Projekt Atlas"
-
-        result = self.excel_manager.ulozit_pracovni_dobu("2025-01-06", "08:00", "16:30", "0.5", ["Test Employee"])
-
-        self.assertTrue(result)
-        self.excel_manager.close_cached_workbooks()
-
-        from openpyxl import load_workbook
-
-        wb = load_workbook(self.temp_path / Config.EXCEL_TEMPLATE_NAME)
-        ws = wb["Týden 2"]
-
-        self.assertEqual(ws["B4"].value, "NÁZEV PROJEKTU : Projekt Atlas")
-        self.assertEqual(ws["B7"].value, "08:00")
-        self.assertEqual(ws["C7"].value, "16:30")
-        self.assertEqual(ws["B8"].value, 8)
-        b6_val = ws["B6"].value
-        if hasattr(b6_val, "date"):
-            b6_val = b6_val.date()
-        self.assertEqual(str(b6_val), "2025-01-06")
-        self.assertEqual(ws["A8"].value, "Test Employee")
-        wb.close()
-
-    def test_free_day_writes_zero_hours_without_fake_times(self):
-        result = self.excel_manager.ulozit_pracovni_dobu("2025-01-07", "00:00", "00:00", "0", ["Free Day User"])
-
-        self.assertTrue(result)
-        self.excel_manager.close_cached_workbooks()
-
-        from openpyxl import load_workbook
-
-        wb = load_workbook(self.temp_path / Config.EXCEL_TEMPLATE_NAME)
-        ws = wb["Týden 2"]
-
-        self.assertIsNone(ws["D7"].value)
-        self.assertIsNone(ws["E7"].value)
-        self.assertEqual(ws["D8"].value, 0)
-        d6_val = ws["D6"].value
-        if hasattr(d6_val, "date"):
-            d6_val = d6_val.date()
-        self.assertEqual(str(d6_val), "2025-01-07")
+    wb = load_workbook(new_path)
+    try:
+        assert f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} 3" in wb.sheetnames
+    finally:
         wb.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_prechod_roku_doda_rok_do_nazvu_souboru(weekly_env):
+    """Přechod roku: start týden 52/2026 + zápis týden 1/2027 -> Hodiny_Cap_52-1_2027.xlsx."""
+    env = weekly_env
+    filename = create_turnus_file(52)
+    assert filename == "Hodiny_Cap_52.xlsx"
+
+    _write_turnus_json(env, filename, start_week=52, start_date="2026-12-21")
+
+    manager = ExcelManager(env["excel_path"])
+    assert manager.ulozit_pracovni_dobu("2026-12-21", "08:00", "16:00", "1.0", ["Employee1"]) is True
+    assert manager.ulozit_pracovni_dobu("2027-01-04", "08:00", "16:00", "1.0", ["Employee1"]) is True
+
+    new_path = env["excel_path"] / "Hodiny_Cap_52-1_2027.xlsx"
+    assert new_path.exists(), "Při přechodu roku má název obsahovat rok: Hodiny_Cap_52-1_2027.xlsx."
+
+    wb = load_workbook(new_path)
+    try:
+        sheet_name = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} 1"
+        assert sheet_name in wb.sheetnames
+        b6 = wb[sheet_name].cell(row=6, column=2).value
+        if isinstance(b6, datetime):
+            b6 = b6.date()
+        assert b6 == date(2027, 1, 4)
+    finally:
+        wb.close()
+
+    data = json.loads((env["data_path"] / "turnusy.json").read_text(encoding="utf-8"))
+    assert data["turnusy"][0]["file_name"] == "Hodiny_Cap_52-1_2027.xlsx"

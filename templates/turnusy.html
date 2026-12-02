@@ -12,6 +12,10 @@
             <span class="badge-modern badge-success">
                 🟢 Aktivní turnus: {{ active_turnus.name }}
             </span>
+            {% elif edit_turnus_id %}
+            <span class="badge-modern badge-warning">
+                ✏️ Upravuje se uzavřený turnus
+            </span>
             {% else %}
             <span class="badge-modern badge-warning">
                 ⚪ Mezi turnusy (Zápis uzamčen)
@@ -19,6 +23,14 @@
             {% endif %}
         </div>
     </div>
+
+    {% if not active_turnus and not edit_turnus_id %}
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+        <strong>🔒 Založte nebo vyberte turnus k úpravě.</strong>
+        <span>Dokud není turnus založený nebo vybraný, jsou zápisy pracovní doby i záloh uzamčené.</span>
+        <a href="#novy-turnus" class="btn-modern btn-primary btn-sm ms-auto">+ Vytvořit turnus</a>
+    </div>
+    {% endif %}
 
     {# Top Status Cards #}
     <div class="row g-4 mb-4">
@@ -91,7 +103,7 @@
         </div>
 
         {# New Turnus Card #}
-        <div class="col-lg-6">
+        <div class="col-lg-6" id="novy-turnus">
             <div class="glass-card h-100 animate-fadeInUp" style="border-top: 5px solid var(--text-accent, #004ea3);">
                 <h3 class="mb-3">🚀 Založit nový turnus</h3>
                 <p class="small text-muted mb-4">
@@ -180,6 +192,8 @@
                         <td>
                             {% if turnus.status == 'active' %}
                             <span class="badge bg-success">Aktivní</span>
+                            {% elif edit_turnus_id == turnus.id %}
+                            <span class="badge bg-warning text-dark">Vybrán k úpravě</span>
                             {% else %}
                             <span class="badge bg-secondary">Uzavřen</span>
                             {% endif %}
@@ -196,6 +210,23 @@
                             {% endif %}
                         </td>
                         <td class="text-end">
+                            {% if turnus.status == 'closed' and edit_turnus_id == turnus.id %}
+                            <form method="POST" action="{{ url_for('turnus.vybrat_turnus') }}" class="d-inline">
+                                <input type="hidden" name="turnus_id" value="">
+                                <button type="submit" class="btn-modern btn-outline-secondary btn-sm"
+                                    title="Zrušit úpravy tohoto turnusu">
+                                    ✖ Zrušit úpravy
+                                </button>
+                            </form>
+                            {% elif turnus.status == 'closed' and not active_turnus %}
+                            <form method="POST" action="{{ url_for('turnus.vybrat_turnus') }}" class="d-inline">
+                                <input type="hidden" name="turnus_id" value="{{ turnus.id }}">
+                                <button type="submit" class="btn-modern btn-outline-primary btn-sm"
+                                    title="Vybrat uzavřený turnus k úpravě (doplnění zapomenutých dnů)">
+                                    ✏️ Vybrat k úpravě
+                                </button>
+                            </form>
+                            {% endif %}
                             {% if turnus.archive_file %}
                             <a href="{{ url_for('turnus.stahnout_archiv', filename=turnus.archive_file) }}"
                                 class="btn-modern btn-outline-primary btn-sm"

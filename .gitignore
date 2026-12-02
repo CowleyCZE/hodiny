@@ -44,8 +44,10 @@ instance/
 *.sqlite3
 gemini_cache.sqlite
 
-# Excel soubory
+# Excel soubory (runtime data). Šablona Hodiny_Cap_vzor.xlsx je výjimka –
+# je verzovaná, protože je zdrojem pro všechny turnusové soubory.
 *.xlsx
+!excel/Hodiny_Cap_vzor.xlsx
 excel/metadata.json
 excel/temp_*.xlsx
 

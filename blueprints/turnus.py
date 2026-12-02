@@ -11,6 +11,8 @@ from services.turnus_service import (
     create_turnus,
     get_active_turnus,
     get_all_turnusy,
+    load_turnus_data,
+    select_turnus_for_edit,
 )
 from utils.logger import setup_logger
 
@@ -24,12 +26,14 @@ def turnusy_view():
     """Zobrazí přehled aktivního turnusu a historii všech předchozích akcí."""
     active_turnus = get_active_turnus()
     all_turnusy = get_all_turnusy()
+    edit_turnus_id = load_turnus_data().get("edit_turnus_id")
     today_str = dt.date.today().isoformat()
 
     return render_template(
         "turnusy.html",
         active_turnus=active_turnus,
         all_turnusy=all_turnusy,
+        edit_turnus_id=edit_turnus_id,
         today_str=today_str,
     )
 
@@ -51,6 +55,25 @@ def novy_turnus():
     except Exception as exc:
         logger.error("Chyba při zakládání turnusu: %s", exc, exc_info=True)
         flash(f"Neočekávaná chyba při zakládání turnusu: {exc}", "error")
+
+    return redirect(url_for("turnus.turnusy_view"))
+
+
+@turnus_bp.route("/turnusy/vybrat", methods=["POST"])
+def vybrat_turnus():
+    """Vybere (nebo zruší) již uzavřený turnus k úpravě."""
+    try:
+        turnus_id = request.form.get("turnus_id", "").strip() or None
+        selected = select_turnus_for_edit(turnus_id)
+        if turnus_id is None:
+            flash("Výběr turnusu k úpravě byl zrušen.", "info")
+        else:
+            flash(f"Turnus '{selected['name']}' byl vybrán k úpravě.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception as exc:
+        logger.error("Chyba při výběru turnusu k úpravě: %s", exc, exc_info=True)
+        flash(f"Neočekávaná chyba při výběru turnusu: {exc}", "error")
 
     return redirect(url_for("turnus.turnusy_view"))
 

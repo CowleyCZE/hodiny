@@ -258,13 +258,13 @@
     {% if current_week_data %}
     <div class="glass-card animate-fadeInUp mt-4">
         <div class="d-flex justify-content-between align-items-center mb-3">
-            <h3 class="m-0">📊 Aktuální týden: {{ current_week_data.sheet_name }}</h3>
+            <h3 class="m-0" id="week-title">📊 Aktuální týden: {{ current_week_data.sheet_name }}</h3>
             <button class="btn btn-sm btn-outline-primary" onclick="toggleFullscreen('weekTableWrapper')">⛶</button>
         </div>
         <div class="card-table-wrapper" id="weekTableWrapper">
-            <table class="excel-table">
+            <table class="excel-table" id="week-table">
                 <thead>
-                    <tr>
+                    <tr id="week-table-head-row">
                         {% for header in current_week_data.data[0] %}
                         <th>{{ header }}</th>
                         {% endfor %}
@@ -458,6 +458,34 @@
                 setText('summary-today', `${Number(data.period_summary.today_hours).toFixed(2)} h`);
                 setText('summary-week', `${Number(data.period_summary.week_hours).toFixed(2)} h`);
                 setText('summary-month', `${Number(data.period_summary.month_hours).toFixed(2)} h`);
+                const weekData = data.current_week_data;
+                const weekTable = document.getElementById('week-table');
+                if (weekTable && weekData && Array.isArray(weekData.data) && weekData.data.length) {
+                    const weekTitle = document.getElementById('week-title');
+                    if (weekTitle) weekTitle.textContent = `\ud83d\udcca Aktu\u00e1ln\u00ed t\u00fdden: ${weekData.sheet_name}`;
+                    const headRow = document.getElementById('week-table-head-row');
+                    if (headRow) {
+                        headRow.innerHTML = '';
+                        weekData.data[0].forEach(header => {
+                            const th = document.createElement('th');
+                            th.textContent = header;
+                            headRow.appendChild(th);
+                        });
+                    }
+                    const body = weekTable.querySelector('tbody');
+                    if (body) {
+                        body.innerHTML = '';
+                        weekData.data.slice(1).forEach(row => {
+                            const tr = document.createElement('tr');
+                            row.forEach(cell => {
+                                const td = document.createElement('td');
+                                td.textContent = cell;
+                                tr.appendChild(td);
+                            });
+                            body.appendChild(tr);
+                        });
+                    }
+                }
                 const issuesCard = document.getElementById('issues-card');
                 const issuesTitle = document.getElementById('issues-title');
                 if (issuesCard && issuesTitle) {

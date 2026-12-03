@@ -89,7 +89,7 @@ function sendVoiceCommandToServer(text) {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest'
         },
-        body: JSON.stringify({ command: text })
+        body: JSON.stringify({ command: text, dry_run: true })
     })
     .then(response => {
         if (!response.ok) {
@@ -99,9 +99,13 @@ function sendVoiceCommandToServer(text) {
     })
     .then(data => {
         if (data.success) {
-            // Pokud server odpověděl úspěšně, zobrazíme výsledek a provedeme akci
-            displaySuccessResult(data); // Zobrazí formátovaný úspěšný výsledek
-            handleVoiceAction(data);    // Provede akci na základě rozpoznaných entit
+            if (data.dry_run) {
+                displayVoicePreview(data);
+            } else {
+                // Pokud server odpověděl úspěšně, zobrazíme výsledek a provedeme akci
+                displaySuccessResult(data); // Zobrazí formátovaný úspěšný výsledek
+                handleVoiceAction(data);    // Provede akci na základě rozpoznaných entit
+            }
         } else {
             // Pokud server odpověděl s chybou, zobrazíme ji
             displayErrorResult(data);
@@ -132,6 +136,76 @@ function displaySuccessResult(data) {
             ${data.stats ? `<p>Statistiky: ${escapeHtml(JSON.stringify(data.stats, null, 2))}</p>` : ''}
         </div>
     `;
+}
+
+// Náhled rozpoznaného příkazu s potvrzením před zápisem
+function displayVoicePreview(data) {
+    const entities = data.entities || {};
+    const isFreeDay = !!entities.is_free_day;
+    const summary = isFreeDay
+        ? `Volný den ${entities.date || '?'} – 0 hodin`
+        : `${entities.date || '?'} ${entities.start_time || '?'}–${entities.end_time || '?'}${
+            entities.lunch_duration != null ? `, přestávka ${entities.lunch_duration} h` : ''}`;
+
+    voiceResult.innerHTML = `
+        <div class="voice-result-success">
+            <p>Rozpoznáno: <strong>${escapeHtml(summary)}</strong></p>
+            <p class="small text-muted">Zápis se provede až po potvrzení.</p>
+            <button type="button" id="voice-confirm" class="btn-modern btn-success btn-sm">Potvrdit a zapsat</button>
+            <button type="button" id="voice-cancel" class="btn-modern btn-outline-secondary btn-sm">Zrušit</button>
+        </div>
+    `;
+
+    const confirmButton = document.getElementById('voice-confirm');
+    const cancelButton = document.getElementById('voice-cancel');
+    if (cancelButton) {
+        cancelButton.addEventListener('click', () => {
+            voiceResult.textContent = 'Příkaz zrušen – nic nebylo zapsáno.';
+        });
+    }
+    if (confirmButton) {
+        confirmButton.addEventListener('click', () => {
+            confirmButton.disabled = true;
+            confirmVoiceEntry(entities);
+        });
+    }
+}
+
+// Odešle potvrzený hlasový příkaz jako rychlý zápis
+function confirmVoiceEntry(entities) {
+    loadingIndicator.style.display = 'inline-block';
+    voiceResult.textContent = 'Ukládám záznam...';
+
+    fetch('/api/quick_time_entry', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({
+            date: entities.date,
+            start_time: entities.is_free_day ? null : entities.start_time,
+            end_time: entities.is_free_day ? null : entities.end_time,
+            lunch_duration: entities.lunch_duration != null ? String(entities.lunch_duration) : '1.0',
+            is_free_day: !!entities.is_free_day,
+            confirm_overwrite: true
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            displaySuccessResult({ success: true, entities, operation_result: data });
+            prefillQuickEntryForm(entities);
+        } else {
+            displayErrorResult(data);
+        }
+    })
+    .catch(() => {
+        voiceResult.textContent = 'Zápis se nepodařilo uložit.';
+    })
+    .finally(() => {
+        loadingIndicator.style.display = 'none';
+    });
 }
 
 // Zobrazení chybového výsledku zpracování serverem

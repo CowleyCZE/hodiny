@@ -7,10 +7,12 @@ import io
 from flask import Blueprint, flash, g, redirect, render_template, request, send_file, url_for
 
 from config import Config
-from services.export_service import build_csv, build_pdf
+from services.entry_edit_service import delete_entry
+from services.export_service import build_csv, build_pdf, summarize_entries
 from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
 from services.turnus_service import get_active_turnus, validate_date_for_entry
 from services.zalohy_history_service import get_record_by_id, label_for_record, load_records, save_record
+from utils.logger import setup_logger
 from services.phase2_services import (
     build_statistics,
     create_backup,
@@ -25,6 +27,8 @@ from services.phase2_services import (
 )
 
 reports_bp = Blueprint("reports", __name__)
+
+logger = setup_logger("reports_routes")
 
 
 def _month_date_range(year, month):
@@ -242,14 +246,44 @@ def _report_filters():
     return month, year, employees
 
 
+def _export_range_data():
+    """Rozparsuje volitelný rozsah date_from/date_to a vrátí (data, denní záznamy, popisek období)."""
+    date_from = request.args.get("date_from", "").strip()
+    date_to = request.args.get("date_to", "").strip()
+    if not date_from and not date_to:
+        return None, None, ""
+    if not (date_from and date_to):
+        raise ValueError("Zadejte obě data rozsahu (od i do) nebo žádné.")
+    try:
+        start = dt.date.fromisoformat(date_from)
+        end = dt.date.fromisoformat(date_to)
+    except ValueError as error:
+        raise ValueError("Neplatný formát data rozsahu (očekáváno RRRR-MM-DD).") from error
+    if end < start:
+        raise ValueError("Datum konce musí být po datu začátku.")
+    if not (hasattr(g, "database") and g.database):
+        raise ValueError("Databáze záznamů není dostupná.")
+    entries = g.database.list_time_entries(start.isoformat(), end.isoformat())
+    label = f"{start:%d.%m.%Y} – {end:%d.%m.%Y}"
+    return summarize_entries(entries), entries, label
+
+
 @reports_bp.route("/reports/export/csv")
 def export_csv():
     """Stáhne měsíční report jako UTF-8 CSV."""
     try:
         month, year, employees = _report_filters()
-        data = g.excel_manager.generate_monthly_report(month, year, employees)
-        payload = build_csv(data, month, year, g.excel_manager.current_project_name or "")
-        write_audit(Config.AUDIT_LOG_PATH, "REPORT_EXPORTED_CSV", {"month": month, "year": year})
+        range_data, daily_entries, period_label = _export_range_data()
+        if range_data is None:
+            range_data = g.excel_manager.generate_monthly_report(month, year, employees)
+        payload = build_csv(
+            range_data, month, year, g.excel_manager.current_project_name or "",
+            daily_entries=daily_entries, period_label=period_label,
+        )
+        write_audit(
+            Config.AUDIT_LOG_PATH, "REPORT_EXPORTED_CSV",
+            {"month": month, "year": year, "range": period_label or None},
+        )
         return send_file(io.BytesIO(payload), mimetype="text/csv; charset=utf-8", as_attachment=True,
                          download_name=f"report_{year}_{month:02d}.csv")
     except (ValueError, FileNotFoundError) as error:
@@ -262,9 +296,17 @@ def export_pdf():
     """Stáhne měsíční report jako PDF."""
     try:
         month, year, employees = _report_filters()
-        data = g.excel_manager.generate_monthly_report(month, year, employees)
-        payload = build_pdf(data, month, year, g.excel_manager.current_project_name or "")
-        write_audit(Config.AUDIT_LOG_PATH, "REPORT_EXPORTED_PDF", {"month": month, "year": year})
+        range_data, daily_entries, period_label = _export_range_data()
+        if range_data is None:
+            range_data = g.excel_manager.generate_monthly_report(month, year, employees)
+        payload = build_pdf(
+            range_data, month, year, g.excel_manager.current_project_name or "",
+            daily_entries=daily_entries, period_label=period_label,
+        )
+        write_audit(
+            Config.AUDIT_LOG_PATH, "REPORT_EXPORTED_PDF",
+            {"month": month, "year": year, "range": period_label or None},
+        )
         return send_file(io.BytesIO(payload), mimetype="application/pdf", as_attachment=True,
                          download_name=f"report_{year}_{month:02d}.pdf")
     except (ValueError, FileNotFoundError) as error:
@@ -359,6 +401,27 @@ def zaznamy_view():
         next_month=(selected_month + dt.timedelta(days=32)).replace(day=1),
         today=today.isoformat(),
     )
+
+
+@reports_bp.route("/zaznamy/smazat", methods=["POST"])
+def delete_entry_route():
+    """Smaže existující záznam pracovní doby (Excel buňky + SQLite mirror)."""
+    month = request.form.get("month", dt.date.today().month)
+    year = request.form.get("year", dt.date.today().year)
+    try:
+        entry_id = int(request.form.get("entry_id", ""))
+        result = delete_entry(g.excel_manager, g.database, entry_id)
+        cleared = result["excel_cleared"]
+        if cleared:
+            flash(f"Záznam byl smazán (vymazáno {cleared} řádků v Excelu).", "success")
+        else:
+            flash("Záznam byl smazán z evidence.", "success")
+    except (TypeError, ValueError) as exc:
+        flash(str(exc), "error")
+    except (IOError, OSError, FileNotFoundError) as exc:
+        logger.error("Chyba při mazání záznamu: %s", exc, exc_info=True)
+        flash("Záznam se nepodařilo smazat.", "error")
+    return redirect(url_for("reports.zaznamy_view", month=month, year=year))
 
 
 @reports_bp.route("/backups", methods=["GET", "POST"])

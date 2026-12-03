@@ -3,15 +3,20 @@
 import datetime as dt
 import smtplib
 
+from config import Config
 from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, session, url_for
 
-from performance_optimizations import timing_decorator
+from performance_optimizations import invalidate_excel_status_cache, timing_decorator
+from services.entry_edit_service import delete_entry, update_entry
 from services.main_service import (
     build_dashboard_context,
+    build_dashboard_summary,
+    get_existing_entry,
     get_next_workday,
     save_time_entry,
     send_active_excel_email,
 )
+from services.phase2_services import write_audit
 from services.settings_service import save_app_settings
 from services.voice_service import process_voice_command
 from services.sync_service import sync_status
@@ -57,9 +62,25 @@ def send_email():
     return redirect(url_for("main.index"))
 
 
+def _store_undo_info(date, work_description="", project_name=""):
+    """Uloží parametry posledního zápisu do session pro akci „Zpět“."""
+    entry_id = None
+    try:
+        entries = g.database.list_time_entries(date, date)
+        entry_id = entries[0]["id"] if entries else None
+    except (OSError, RuntimeError, AttributeError) as error:
+        logger.warning("Nelze uložit undo informaci pro %s: %s", date, error)
+    session["last_entry"] = {
+        "entry_id": entry_id,
+        "date": date,
+        "work_description": work_description,
+        "project_name": project_name,
+    }
+
+
 @main_bp.route("/zaznam", methods=["GET", "POST"])
 def record_time():
-    """Formulář pro zápis pracovní doby nebo volného dne."""
+    """Formulář pro zápis, úpravu nebo volný den pracovní doby."""
     selected_employees = g.employee_manager.get_vybrani_zamestnanci()
     if not selected_employees:
         flash("Nejsou vybráni žádní zaměstnanci.", "warning")
@@ -71,6 +92,24 @@ def record_time():
     end_time = settings.get("end_time", "18:00")
     lunch_duration = str(settings.get("lunch_duration", 1.0))
     is_free_day = False
+    work_description = ""
+
+    editing_entry = None
+    edit_id = request.values.get("edit_id", "").strip()
+    if edit_id:
+        try:
+            editing_entry = g.database.get_time_entry(int(edit_id))
+        except (TypeError, ValueError):
+            editing_entry = None
+        if not editing_entry:
+            flash("Záznam k úpravě nebyl nalezen.", "error")
+            return redirect(url_for("reports.zaznamy_view"))
+        current_date = editing_entry["entry_date"]
+        start_time = editing_entry.get("start_time") or start_time
+        end_time = editing_entry.get("end_time") or end_time
+        lunch_duration = str(editing_entry.get("lunch_duration", lunch_duration))
+        is_free_day = bool(editing_entry.get("is_free_day"))
+        work_description = editing_entry.get("work_description") or ""
 
     if request.method == "POST":
         if not resolve_edit_filename():
@@ -84,10 +123,55 @@ def record_time():
         is_free_day = request.form.get("is_free_day") == "on"
         work_description = request.form.get("work_description", "").strip()
         project_name = request.form.get("project_name", "").strip()
+        repeat_week = request.form.get("repeat_week") == "on"
+        confirm_overwrite = request.form.get("confirm_overwrite") == "on"
+        edit_id = request.form.get("edit_id", "").strip()
+
+        existing_entry = None if edit_id else get_existing_entry(g.database, current_date)
+        if existing_entry and not confirm_overwrite:
+            existing_label = (
+                f"{existing_entry.get('start_time') or '00:00'}–{existing_entry.get('end_time') or '00:00'}"
+            )
+            flash(
+                f"Tento den už má záznam ({existing_label}). Potvrďte prosím přepis.",
+                "warning",
+            )
+            return render_template(
+                "record_time.html",
+                selected_employees=selected_employees,
+                current_date=current_date,
+                start_time=start_time,
+                end_time=end_time,
+                lunch_duration=lunch_duration,
+                is_free_day=is_free_day,
+                project_name=project_name or session.get("settings", {}).get("last_project_name", ""),
+                work_description=work_description,
+                turnus_locked=False,
+                editing_entry=None,
+                overwrite_required=True,
+                repeat_week=False,
+            )
 
         try:
             entry_date = dt.datetime.strptime(current_date, "%Y-%m-%d").date()
-            save_time_entry(
+            if edit_id:
+                update_entry(
+                    g.excel_manager,
+                    g.database,
+                    int(edit_id),
+                    save_time_entry,
+                    current_date,
+                    start_time,
+                    end_time,
+                    lunch_duration,
+                    is_free_day,
+                    work_description=work_description,
+                    project_name=project_name,
+                )
+                flash("Záznam byl úspěšně upraven.", "success")
+                return redirect(url_for("reports.zaznamy_view"))
+
+            message = save_time_entry(
                 g.excel_manager,
                 g.hodiny2025_manager,
                 current_date,
@@ -98,9 +182,17 @@ def record_time():
                 is_free_day,
                 work_description,
                 project_name=project_name,
+                repeat_week=repeat_week,
             )
+            if existing_entry:
+                write_audit(
+                    Config.AUDIT_LOG_PATH,
+                    "TIME_ENTRY_OVERWRITTEN",
+                    {"date": current_date, "previous_entry_id": existing_entry["id"]},
+                )
             _remember_last_project_name(project_name)
-            flash("Záznam byl úspěšně uložen.", "success")
+            _store_undo_info(current_date, work_description, project_name)
+            flash(message, "success")
             return redirect(url_for("main.record_time", next_date=get_next_workday(entry_date).strftime("%Y-%m-%d")))
         except (ValueError, IOError, FileNotFoundError) as exc:
             flash(str(exc), "error")
@@ -113,8 +205,12 @@ def record_time():
         end_time=end_time,
         lunch_duration=lunch_duration,
         is_free_day=is_free_day,
+        work_description=work_description,
         project_name=session.get("settings", {}).get("last_project_name", ""),
         turnus_locked=resolve_edit_filename() is None,
+        editing_entry=editing_entry,
+        overwrite_required=False,
+        repeat_week=False,
     )
 
 
@@ -129,6 +225,8 @@ def quick_time_entry():
         lunch_duration = data.get("lunch_duration", "1.0")
         is_free_day = data.get("is_free_day", False)
         project_name = str(data.get("project_name", "") or "").strip()
+        repeat_week = bool(data.get("repeat_week", False))
+        confirm_overwrite = bool(data.get("confirm_overwrite", False))
 
         if not date:
             return jsonify({"success": False, "error": "Chybí datum"}), 400
@@ -136,6 +234,28 @@ def quick_time_entry():
         selected_employees = g.employee_manager.get_vybrani_zamestnanci()
         if not selected_employees:
             return jsonify({"success": False, "error": "Nejsou vybráni žádní zaměstnanci"}), 400
+
+        existing_entry = None if confirm_overwrite else get_existing_entry(g.database, date)
+        if existing_entry:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "requires_confirmation": True,
+                        "error": (
+                            f"Tento den už má záznam "
+                            f"({existing_entry.get('start_time') or '00:00'}–"
+                            f"{existing_entry.get('end_time') or '00:00'}). Přepsat?"
+                        ),
+                        "existing_entry": {
+                            "id": existing_entry["id"],
+                            "start_time": existing_entry.get("start_time"),
+                            "end_time": existing_entry.get("end_time"),
+                        },
+                    }
+                ),
+                409,
+            )
 
         try:
             dt.datetime.strptime(date, "%Y-%m-%d")
@@ -149,9 +269,11 @@ def quick_time_entry():
                 selected_employees,
                 is_free_day,
                 project_name=project_name,
+                repeat_week=repeat_week,
             )
             if project_name:
                 _remember_last_project_name(project_name)
+            _store_undo_info(date)
             return jsonify({"success": True, "message": message})
         except ValueError as exc:
             return jsonify({"success": False, "error": f"Neplatné datum nebo čas: {exc}"}), 400
@@ -159,6 +281,71 @@ def quick_time_entry():
     except Exception as exc:
         logger.error("Chyba při rychlém zadání času: %s", exc, exc_info=True)
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@main_bp.route("/api/entry_exists", methods=["GET"])
+def entry_exists():
+    """Ověří, zda daný den už má záznam (pro potvrzení přepisu v UI)."""
+    date = request.args.get("date", "").strip()
+    try:
+        dt.datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"success": False, "error": "Neplatné datum."}), 400
+    existing = get_existing_entry(g.database, date)
+    if not existing:
+        return jsonify({"success": True, "exists": False})
+    return jsonify(
+        {
+            "success": True,
+            "exists": True,
+            "entry": {
+                "id": existing["id"],
+                "start_time": existing.get("start_time"),
+                "end_time": existing.get("end_time"),
+                "is_free_day": bool(existing.get("is_free_day")),
+            },
+        }
+    )
+
+
+@main_bp.route("/api/dashboard_summary", methods=["GET"])
+def dashboard_summary():
+    """Lehký souhrn hodin a kontrol pro aktualizaci dashboardu bez reloadu."""
+    selected_employees = g.employee_manager.get_vybrani_zamestnanci()
+    summary = build_dashboard_summary(g.excel_manager, session.get("settings", {}), selected_employees)
+    return jsonify({"success": True, **summary})
+
+
+@main_bp.route("/api/undo_last", methods=["POST"])
+def undo_last():
+    """Vrátí (smaže) poslední zápis uložený v session."""
+    info = session.pop("last_entry", None)
+    if not info:
+        return jsonify({"success": False, "error": "Není co vracet."}), 404
+    try:
+        if info.get("entry_id"):
+            delete_entry(g.excel_manager, g.database, info["entry_id"], action="TIME_ENTRY_UNDO")
+        else:
+            cleared = g.excel_manager.smazat_pracovni_dobu(info["date"], g.employee_manager.get_vybrani_zamestnanci())
+            invalidate_excel_status_cache()
+            write_audit(
+                Config.AUDIT_LOG_PATH,
+                "TIME_ENTRY_UNDO",
+                {"date": info["date"], "excel_cleared": cleared},
+            )
+    except (ValueError, IOError, FileNotFoundError) as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "message": f"Záznam pro {info['date']} byl vrácen zpět."})
+
+
+@main_bp.route("/api/recent_presets", methods=["GET"])
+def recent_presets():
+    """Nejnovější unikátní páry času z historie pro dynamické předvolby."""
+    try:
+        presets = g.database.recent_time_presets(limit=3)
+    except (OSError, RuntimeError, AttributeError):
+        presets = []
+    return jsonify({"success": True, "presets": presets})
 
 
 @main_bp.route("/api/punch", methods=["POST"])
@@ -200,6 +387,7 @@ def voice_command():
             g.excel_manager,
             g.hodiny2025_manager,
             save_time_entry,
+            dry_run=bool(data.get("dry_run", False)),
         )
         return jsonify(payload), status_code
     except ValueError as exc:

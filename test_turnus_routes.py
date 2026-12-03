@@ -4,8 +4,10 @@ import json
 import pytest
 from openpyxl import Workbook
 
+import app as app_module
 from app import app
 from config import Config
+from services.database import Database
 
 
 @pytest.fixture
@@ -27,6 +29,9 @@ def turnus_client(tmp_path, monkeypatch):
     monkeypatch.setattr(Config, "SETTINGS_FILE_PATH", settings_path)
     monkeypatch.setattr(Config, "TURNUSY_FILE_PATH", turnus_path)
     monkeypatch.setattr(Config, "CONFIG_FILE_PATH", config_path)
+
+    # Izolovaná SQLite databáze pro test (mirror zápisů nečte data repa).
+    monkeypatch.setattr(app_module, "database", Database(tmp_path / "hodiny.sqlite3"))
 
     # Initial settings
     settings = Config.get_default_settings()

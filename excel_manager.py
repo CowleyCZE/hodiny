@@ -19,6 +19,7 @@ from services.file_locks import EXCEL_FILES_LOCK
 from services.excel_metadata_service import load_metadata, save_metadata, set_file_category
 from services.excel_report_service import generate_calendar_data, generate_monthly_report_from_workbook
 from services.excel_week_service import (
+    clear_time_entry_from_sheet,
     ensure_week_sheet,
     get_current_week_preview,
     write_time_entry_to_sheet,
@@ -258,6 +259,39 @@ class ExcelManager:
     def workbook(self, filename=None, read_only=False):
         """Veřejný context manager nad _get_workbook pro ostatní manažery."""
         return self._get_workbook(filename, read_only=read_only)
+
+    def smazat_pracovni_dobu(self, date_str, employees):
+        """Vymaže záznam docházky daného dne z turnusového souboru.
+
+        Vrací počet vymazaných řádků zaměstnanců; 0, když list daného týdne
+        neexistuje nebo nebylo co mazat.
+        """
+        target_filename = self._resolve_target_filename()
+        if not target_filename:
+            raise ValueError(NO_TURNUS_MESSAGE)
+
+        try:
+            date_obj = datetime.strptime(date_str, "%Y-%m-%d")
+        except (TypeError, ValueError) as error:
+            raise ValueError("Neplatné datum.") from error
+
+        week_number = date_obj.isocalendar().week
+        sheet_name = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} {week_number}"
+
+        with EXCEL_FILES_LOCK:
+            file_path = self.base_path / target_filename
+            with self._get_workbook(filename=target_filename, read_only=False) as workbook:
+                if sheet_name not in workbook.sheetnames:
+                    logger.info("List %s v %s neexistuje – není co mazat.", sheet_name, target_filename)
+                    return 0
+                sheet = workbook[sheet_name]
+                cleared = clear_time_entry_from_sheet(
+                    sheet, sheet_name, date_obj, employees, self._get_cell_coordinates
+                )
+                self._atomic_save(workbook, str(file_path))
+
+        logger.info("Smazána pracovní doba pro %s z %s (%d zaměstnanců).", date_str, target_filename, cleared)
+        return cleared
 
     def invalidate_workbook(self, filename=None):
         """Zahodí workbook z cache BEZ ukládání (po externím přepsání souboru na disku).

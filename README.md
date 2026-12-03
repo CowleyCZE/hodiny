@@ -74,6 +74,42 @@ Endpoint POST `/voice-command` očekává JSON:
 
 Detekuje: action (record_time / get_stats / record_free_day), datum („dnes“, „včera“, „zítra“, formáty data), časy („od 7 do 17“, „7:00–17:00“, slovně), pauzu („oběd 0.5“, 0–4 h) a statistiky (week|month|year + jméno). Používá se textový vstup; `utils/voice_processor.py` obsahuje skeleton pro externí API (GEMINI_* proměnné).
 
+## MCP server (AI integrace)
+
+Aplikaci lze používat i přes Model Context Protocol – AI klienti (Claude Desktop, Cursor, Gemini CLI, ...)
+získají nástroje pro čtení a zápis docházky. Server `mcp_server.py` je tenký HTTP wrapper nad
+REST API `/api/v1/*` – veškerá logika, validace, zámky i audit zůstávají ve Flask aplikaci.
+
+1. Instalace (jen pro MCP server, produkce aplikace to nepotřebuje):
+
+   ```bash
+   pip install -r requirements-mcp.txt
+   ```
+
+2. Proměnné prostředí (viz `.env.example`):
+   - `HODINY_MCP_BASE_URL` – URL běžící aplikace (default `http://localhost:5000`; lokálně spusť `python app.py`)
+   - `HODINY_MCP_TOKEN` – API token, pokud aplikace vyžaduje `HODINY_API_TOKEN`
+   - `HODINY_API_TOKEN` (aplikace) – pokud nastaven, zapisové `/api/v1` endpointy vyžadují hlavičku `X-API-Token`
+     (doporučeno při veřejné URL, např. PythonAnywhere)
+
+3. Registrace v AI klientu (ukázka Claude Desktop / `claude mcp add`):
+
+   ```json
+   {
+     "mcpServers": {
+       "hodiny": {
+         "command": "python",
+         "args": ["/cesta/k/hodiny/mcp_server.py"],
+         "env": { "HODINY_MCP_BASE_URL": "http://localhost:5000" }
+       }
+     }
+   }
+   ```
+
+Dostupné nástroje (16): `zdravi`, `seznam_zamestnancu`, `vybrani_zamestnanci`, `nastav_vybrane_zamestnance`,
+`zapis_dochazku`, `zaznamy_tydna`, `mesicni_statistika`, `kontrolni_vyzvy`, `stav_excelu`, `stav_turnusu`,
+`zalozeni_turnusu`, `ukonceni_turnusu`, `nastaveni`, `uloz_nastaveni`, `stav_synchronizace`, `spustit_synchronizaci`.
+
 ## Požadavky a prostředí
 
 - Python 3.12 (viz `runtime.txt`), závislosti v `requirements.txt`

@@ -1,0 +1,4 @@
+# Závislosti pro MCP server (mcp_server.py).
+# Instalace: pip install -r requirements-mcp.txt
+# Běžná produkce aplikace tyto závislosti nepotřebuje.
+mcp>=1.2.0,<2

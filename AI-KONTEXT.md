@@ -1,6 +1,6 @@
 # AI-KONTEXT – rychlý přehled projektu Hodiny
 
-Účel: jeden dokument se všemi informacemi, které AI obvykle hledá před začátkem práce (příkazy, architektura, mapování buněk, datová schémata, konvence, pasti). Zdrojové detaily zůstávají v odkazovaných souborech. Poslední aktualizace: 2026-12-03 (stav po bodu 66, 146 testů).
+Účel: jeden dokument se všemi informacemi, které AI obvykle hledá před začátkem práce (příkazy, architektura, mapování buněk, datová schémata, konvence, pasti). Zdrojové detaily zůstávají v odkazovaných souborech. Poslední aktualizace: 2026-12-03 (stav po bodu 66 + MCP server, 162 testů).
 
 > Pracovní postup a pravidla jsou v `AI-INSTRUKCE.md`, seznam úkolů v `opravy-todo.md`. Tento soubor je jen faktický kontext – po každé větší změně ho aktualizuj.
 
@@ -9,12 +9,13 @@
 - **Aplikace:** Hodiny – evidence pracovní doby (Flask, server-rendered HTML + Vanilla JS/CSS).
 - **Stack:** Python 3.12, Flask 3.1.1, openpyxl 3.1.5, pandas 2.2.3, Werkzeug 3.1.3, SQLite (stdlib `sqlite3`), Gunicorn (PythonAnywhere), pytest + flake8 (max řádek 120, `setup.cfg`).
 - **Příkazy** (vše z kořene projektu):
-  - Testy: `python -m pytest -q` (aktuálně 146 testů, ~16 s; konfigurace `pytest.ini`)
+  - Testy: `python -m pytest -q` (aktuálně 162 testů; konfigurace `pytest.ini`)
   - Lint: `python -m flake8` (musí být bez výstupu)
   - Dev server: `python app.py` → http://localhost:5000
   - Formátování: `black --line-length 120 <soubor>`
 - **Cesty k repo:** lokálně `/home/cowley/Documents/Github/hodiny/`, PythonAnywhere `~/hodiny`, GitHub `https://github.com/CowleyCZE/hodiny.git` (větev `main`).
 - **Cesty v kódu:** řídí se env `HODINY_BASE_DIR` (+ `HODINY_DATA_PATH`, `HODINY_EXCEL_PATH`, `HODINY_DATABASE_PATH`), defaulty v `config.py`.
+- **API token:** pokud je nastaven env `HODINY_API_TOKEN`, zapisové `/api/v1` endpointy (time-entry, employees/selected, settings POST, turnus/start|close, sync/run) vyžadují hlavičku `X-API-Token` (`check_api_token` v `api_endpoints.py`); GET endpointy zůstávají otevřené.
 - **Žádný** Makefile/Docker/CI. Deploy = push na `main` + GitHub webhook (`app.py::github_webhook`), produkce na PythonAnywhere (WSGI `wsgi.py`).
 
 ## 2. Architektura – kdo co dělá
@@ -36,6 +37,7 @@
   - `zalohy_manager.py` (`ZalohyManager`) – list `ZÁLOHY` (zálohy zaměstnanců, 2 možnosti B6/D6).
   - `hodiny2025_manager.py` (`Hodiny2025Manager`) – měsíční evidence `excel/Hodiny2026.xlsx` (listy `MMhod26`, `MMcash26`), mirror po každém zápisu.
   - `employee_management.py` (`EmployeeManager`) – zaměstnanci, `data/employee_config.json`.
+- `mcp_server.py` – MCP server (AI integrace, `requirements-mcp.txt`, SDK `mcp<2`); tenký HTTP wrapper nad `/api/v1/*` (16 nástrojů), env `HODINY_MCP_BASE_URL`/`HODINY_MCP_TOKEN`; nikdy nepřistupuje k Excelu přímo.
 - `security.py` – `safe_excel_path`, CSRF; `performance_optimizations.py` – cache/timing; `utils/logger.py` – `setup_logger` (vždy používat).
 
 ## 3. Model „jeden soubor na turnus“ (klíčové!)

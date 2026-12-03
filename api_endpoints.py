@@ -3,7 +3,9 @@ API endpoints for hodiny application
 Provides structured REST API for better data handling and performance
 """
 
+import hmac
 import logging
+import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -81,6 +83,21 @@ def validate_date_format(date_string: str) -> bool:
         return False
 
 
+def check_api_token():
+    """Ověří volitelný API token pro zápisové endpointy (hlavička X-API-Token)."""
+    expected = os.environ.get("HODINY_API_TOKEN", "")
+    if not expected:
+        return None
+    provided = request.headers.get("X-API-Token", "")
+    if provided and hmac.compare_digest(provided, expected):
+        return None
+    return APIResponse.error(
+        "Chybí nebo neplatný API token (hlavička X-API-Token).",
+        "UNAUTHORIZED",
+        401,
+    )
+
+
 def validate_time_format(time_string: str) -> bool:
     """Validate time format HH:MM"""
     if not isinstance(time_string, str):
@@ -142,6 +159,9 @@ def manage_selected_employees():
             return APIResponse.error("Failed to retrieve selected employees", "SELECTED_EMPLOYEES_ERROR", 500)
 
     elif request.method == "POST":
+        token_error = check_api_token()
+        if token_error:
+            return token_error
         try:
             data = request.get_json()
             if not data:
@@ -163,6 +183,9 @@ def manage_selected_employees():
 @api_bp.route("/time-entry", methods=["POST"])
 def create_time_entry():
     """Create a new time entry with enhanced validation"""
+    token_error = check_api_token()
+    if token_error:
+        return token_error
     try:
         data = request.get_json()
         if not data:
@@ -305,6 +328,9 @@ def synchronization_status():
 @api_bp.route("/sync/run", methods=["POST"])
 @role_required("admin", "manager")
 def run_synchronization():
+    token_error = check_api_token()
+    if token_error:
+        return token_error
     result = sync_excel_state(g.database, g.excel_manager, g.employee_manager.get_vybrani_zamestnanci())
     return APIResponse.success(result, "Synchronization completed")
 
@@ -323,6 +349,9 @@ def manage_settings():
             return APIResponse.error("Failed to retrieve settings", "SETTINGS_ERROR", 500)
 
     elif request.method == "POST":
+        token_error = check_api_token()
+        if token_error:
+            return token_error
         try:
             data = request.get_json()
             if not data:
@@ -358,6 +387,9 @@ def api_get_turnus_status():
 @api_bp.route("/turnus/start", methods=["POST"])
 def api_start_turnus():
     """Založí nový aktivní turnus."""
+    token_error = check_api_token()
+    if token_error:
+        return token_error
     try:
         data = request.get_json() or {}
         name = data.get("name")
@@ -378,6 +410,9 @@ def api_start_turnus():
 @api_bp.route("/turnus/close", methods=["POST"])
 def api_close_turnus():
     """Ukončí běžící turnus."""
+    token_error = check_api_token()
+    if token_error:
+        return token_error
     try:
         data = request.get_json() or {}
         turnus_id = data.get("turnus_id")

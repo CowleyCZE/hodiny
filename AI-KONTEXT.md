@@ -1,6 +1,6 @@
 # AI-KONTEXT – rychlý přehled projektu Hodiny
 
-Účel: jeden dokument se všemi informacemi, které AI obvykle hledá před začátkem práce (příkazy, architektura, mapování buněk, datová schémata, konvence, pasti). Zdrojové detaily zůstávají v odkazovaných souborech. Poslední aktualizace: 2026-12-02 (stav po bodu 57, 135 testů).
+Účel: jeden dokument se všemi informacemi, které AI obvykle hledá před začátkem práce (příkazy, architektura, mapování buněk, datová schémata, konvence, pasti). Zdrojové detaily zůstávají v odkazovaných souborech. Poslední aktualizace: 2026-12-03 (stav po bodu 66, 146 testů).
 
 > Pracovní postup a pravidla jsou v `AI-INSTRUKCE.md`, seznam úkolů v `opravy-todo.md`. Tento soubor je jen faktický kontext – po každé větší změně ho aktualizuj.
 
@@ -9,7 +9,7 @@
 - **Aplikace:** Hodiny – evidence pracovní doby (Flask, server-rendered HTML + Vanilla JS/CSS).
 - **Stack:** Python 3.12, Flask 3.1.1, openpyxl 3.1.5, pandas 2.2.3, Werkzeug 3.1.3, SQLite (stdlib `sqlite3`), Gunicorn (PythonAnywhere), pytest + flake8 (max řádek 120, `setup.cfg`).
 - **Příkazy** (vše z kořene projektu):
-  - Testy: `python -m pytest -q` (aktuálně 135 testů, ~12 s; konfigurace `pytest.ini`)
+  - Testy: `python -m pytest -q` (aktuálně 146 testů, ~16 s; konfigurace `pytest.ini`)
   - Lint: `python -m flake8` (musí být bez výstupu)
   - Dev server: `python app.py` → http://localhost:5000
   - Formátování: `black --line-length 120 <soubor>`
@@ -20,15 +20,17 @@
 ## 2. Architektura – kdo co dělá
 
 - `app.py` – bootstrap, before_request (načte settings do session, nastaví `g.excel_manager`/`g.zalohy_manager`/`g.hodiny2025_manager`/`g.database`, `update_project_info` dle aktivního turnusu), webhook.
-- `blueprints/` – **tenké** routy (flash/redirect/render + try/except): `main` (dashboard `/`, záznam `/zaznam`, quick entry `/api/quick_time_entry`), `employees`, `reports` (zálohy, reporty, audit), `excel` (upload/viewer/editor), `settings`, `configuration` (mapování buněk), `turnus` (turnusy `/turnusy`), `auth`.
+- `blueprints/` – **tenké** routy (flash/redirect/render + try/except): `main` (dashboard `/`, záznam `/zaznam`, quick entry `/api/quick_time_entry`, uprava záznamu `GET/POST /zaznam?edit_id=`, `GET /api/entry_exists`, `GET /api/dashboard_summary`, `GET /api/recent_presets`, `POST /api/undo_last`), `employees`, `reports` (zálohy, reporty, audit, mazání `POST /zaznamy/smazat`, export CSV/PDF od–do), `excel` (upload/viewer/editor), `settings`, `configuration` (mapování buněk), `turnus` (turnusy `/turnusy`), `auth`.
 - `services/` – doménová logika:
-  - `main_service.save_time_entry` – centrální vstupní bod zápisu docházky (validace turnusu, záloha, audit, mirror do SQLite).
+  - `main_service.save_time_entry` – centrální vstupní bod zápisu docházky (validace turnusu, záloha, audit, mirror do SQLite; `repeat_week` hromadný zápis celého pracovního týdne).
+  - `main_service.build_dashboard_summary` – lehký souhrn dashboardu pro refresh bez reloadu (karty, výstrahy, data týdne).
+  - `entry_edit_service` – `update_entry`/`delete_entry` (smazání SQLite řádku, čištění Excel buněk jen pokud jde o poslední zápis dne, audit `TIME_ENTRY_UPDATED`/`TIME_ENTRY_DELETED`).
   - `turnus_service` – CRUD turnusů (`data/turnusy.json`), `validate_date_for_entry`, `select_turnus_for_edit`.
   - `turnus_file_service` – správa turnusových Excel souborů (viz sekce 3).
   - `excel_week_service` – kopie listu `Týden` a zápis docházky do listů `Týden N`.
   - `excel_config_service` – dynamické mapování buněk z `config.json` (case-insensitive soubory i listy).
   - `settings_service` – `settings.json` (TTL cache 3 s, whitelist klíčů v `_merge_app_settings` – **nový klíč tam musí být**, jinak se při uložení zahodí!).
-  - `excel_report_service`, `excel_view_service`, `zalohy_history_service`, `phase2_services` (audit/zálohy/statistiky), `voice_service`, `sync_service`, `auth_service`, `database`.
+  - `excel_report_service`, `excel_view_service`, `zalohy_history_service`, `phase2_services` (audit/zálohy/statistiky), `voice_service` (podporuje `dry_run=True` náhled bez zápisu), `sync_service`, `auth_service`, `database` (metody `get_time_entry`/`delete_time_entry`/`recent_time_presets`), `export_service` (`summarize_entries`, `build_csv`/`build_pdf` s `daily_entries`/`period_label`).
 - Excel manažeři (v kořeni):
   - `excel_manager.py` (`ExcelManager`) – zápis docházky do turnusového souboru, cache workbooků (`_SHARED_WORKBOOK_CACHE`, klíč = absolutní cesta), atomic save, `update_project_info`.
   - `zalohy_manager.py` (`ZalohyManager`) – list `ZÁLOHY` (zálohy zaměstnanců, 2 možnosti B6/D6).
@@ -58,6 +60,8 @@ Detailní popis: `AUTORITATIVNI_SABLONA_HODINY_CAP.md`, `Popis_Hodiny_Cap.md`, `
 - **List `Týden`** (šablona pro kopie): B3/D3 merged = číslo týdne („Týden N“), B4 = popisek „NÁZEV PROJEKTU :“, I4 = merged I4:P4 slot názvu projektu, řádek 5 = názvy dnů, **řádek 6 = data B6–N6** (`Config.EXCEL_WEEK_DATE_ROW = 6`, sloupce 2–14 po dvou), řádek 7 = časy (příchod/odchod), řádek 8+ = zaměstnanci (A8 = jméno), P8 = `=SUM(B8:O8)`.
 - **List `ZÁLOHY`** (`Config.EXCEL_ADVANCES_SHEET_NAME`, vždy case-insensitive): B6/D6 = názvy možností 1/2 (řeší nastavení, fallback „Option 1/2“), řádek 7 = hlavičky, A8+ = zaměstnanci, B8/D8 = částky EUR, C8/E8 = částky Kč, F8 = `=B8+D8`, G8 = `=C8+E8`, Z8 = datum, F5:F7/G5:G7 = merged €/Kč CELKEM.
 - **Hodiny2026.xlsx:** listy `MMhod26`/`MMcash26` (měsíční mirror, spravuje `Hodiny2025Manager`).
+- **Přepis záznamu:** `POST /api/quick_time_entry` a formulář `/zaznam` vracejí/vyžadují potvrzení při existujím zápisu (409 `requires_confirmation` + `confirm_overwrite`); existence zápisu se kontroluje přes `GET /api/entry_exists`.
+- Undo posledního zápisu: info v session (`last_entry` s `entry_id` z SQLite), `POST /api/undo_last` (fallback mazání Excel buněk + audit `TIME_ENTRY_UNDO`).
 - Zápisové cesty otevírají workbook s `data_only=False` (jinak openpyxl při uložení zničí vzorce!); čtecí/reportovací cesty read-only s `data_only=True`.
 
 ## 5. Datová schémata

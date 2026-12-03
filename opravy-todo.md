@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-02 (body 1–57 hotovo – model „jeden soubor na turnus“ + pole názvu projektu se sléváním do I4; 135 testů prošlo, flake8 čistý)
+Poslední aktualizace: 2026-12-03 (body 1–66 hotovo – včetně sekce 🚀 Nová vylepšení 58–66: úprava/mazání zápisů, potvrzení přepisu, hromadný zápis týdne, dynamické předvolby, dashboard bez reloadu, hlasový dry-run, undo, export od–do s denním přehledem, odkazy z výstrah; 146 testů, flake8 čistý)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -634,47 +634,66 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
 (zadání: uživatel – výběr z návrhů produktového review; vybrány body 1, 2, 3, 4, 5, 7, 8, 9, 11)
 
-58. - [ ] Úprava a mazání existujících záznamů
+58. - [x] Úprava a mazání existujících záznamů
     Soubor/funkce: blueprints/reports.py (`zaznamy_view`), templates/zaznamy.html, templates/calendar.html, services/main_service.py, services/database.py
     Přínos: Oprava překlepu v čase/popisu práce jedním kliknutím (dnes jen znovuzápis nebo ruční editace v Excel editoru); seznam Záznamy i kalendář přestanou být read-only.
     Princip: Nové routy `POST /zaznamy/upravit` a `POST /zaznamy/smazat`; úprava volá `save_time_entry` (přepis), mazání = nová služba, která vyčistí buňky řádku daného dne v listu `Týden N` (pod `EXCEL_FILES_LOCK`, `data_only=False`) + delete v SQLite mirroru + `write_audit("TIME_ENTRY_DELETED", ...)`.
 
-59. - [ ] Potvrzení přepisu existujícího záznamu
+    Poznámka po dokončení: Nová služba `services/entry_edit_service.py` (`delete_entry`, `update_entry`) + `excel_manager.smazat_pracovni_dobu` (mazání buňkem dne v listu `Týden N` pod `EXCEL_FILES_LOCK`, `data_only=False`) + `clear_time_entry_from_sheet` v `excel_week_service`. Routy `POST /zaznamy/smazat` (reports.py) a editační režim `/zaznam?edit_id=` (record_time). Záznamy mají v tabulce tlačítka Upravit/Smazat. Mazání čistí Excel jen když jde o poslední záznam daného dne (sdílené časy).
+
+59. - [x] Potvrzení přepisu existujícího záznamu
     Soubor/funkce: templates/index.html, templates/record_time.html, blueprints/main.py, services/main_service.py
     Přínos: Zápis na den, který už má záznam, nejdřív upozorní „Tento den už má záznam – přepsat?" místo tichého přepisu; přepis bude vidět v auditu.
     Princip: Read-only check endpoint (SQLite mirror nebo `excel_view_service`) volaný JS před odesláním formuláře + serverový parametr `confirm_overwrite=True` jako pojistka, audit `TIME_ENTRY_OVERWRITTEN`.
 
-60. - [ ] Hromadný zápis celého týdne (kopírování záznamu na další dny)
+    Poznámka po dokončení: `GET /api/entry_exists` + kontrola v `quick_time_entry` (409 `requires_confirmation`) i v `record_time` POST (flash + re-render). JS `confirm()` v index.html (409 → dotaz → resend s `confirm_overwrite`) i record_time.html (`/api/entry_exists` před odesláním). Audit `TIME_ENTRY_OVERWRITTEN` při přepisu.
+
+60. - [x] Hromadný zápis celého týdne (kopírování záznamu na další dny)
     Soubor/funkce: services/main_service.py (`save_time_entry`), templates/record_time.html, templates/index.html
     Přínos: Stejná doba pro Po–Pá uložena jedním kliknutím místo 5 zápisů.
     Princip: Volitelný parametr `repeat_days` v `save_time_entry` – iterace po pracovních dnech ISO týdne s validací turnusu pro každé datum, jedna souhrnná flash zpráva a jeden audit záznam.
 
-61. - [ ] Chytré časové předvolby z historie zápisů
+    Poznámka po dokončení: `save_time_entry` refaktorován na `_save_entry_for_date` + parametr `repeat_week` (doplňuje Po–Pá zbývající dny ISO týdne, každé datum validováno proti turnusu, neplatný den ukončí dávkový zápis, záloha jen před prvním dnem). Checkbox „Zapsat stejnou dobu i pro zbývající pracovní dny“ v `/zaznam` a parametr v quick entry API.
+
+61. - [x] Chytré časové předvolby z historie zápisů
     Soubor/funkce: blueprints/main.py (nový `GET /api/recent_presets`), templates/record_time.html (statická `time-preset` tlačítka), templates/index.html, services/database.py
     Přínos: Místo tří pevných presetů (7:00–15:30…) se zobrazí chips s nejnovějšími/nejčastějšími reálně použitými časy – záznam jedním kliknutím.
     Princip: Dotaz do SQLite mirroru (DISTINCT start/end, ORDER BY date DESC, LIMIT 3–5), JS dynamicky vykreslí chips.
 
-62. - [ ] Dashboard bez reloadu po uložení
+    Poznámka po dokončení: `GET /api/recent_presets` (3 nejnovější unikátní páry z SQLite, `database.recent_time_presets`), record_time.html dynamicky doplní chips k statickým předvolbám.
+
+62. - [x] Dashboard bez reloadu po uložení
     Soubor/funkce: templates/index.html (`window.location.reload()`), blueprints/main.py (nový `GET /api/dashboard_summary`), services/main_service.py
     Přínos: Po uložení rychlého zápisu se aktualizují karty a týdenní tabulka na místě (bez bliknutí, ztráty scroll pozice a nového průchodu všemi manažery) – ideální pro „zapsat a hned další den".
     Princip: Endpoint vrací `period_summary` + `data_issues` (+ volitelně řádky týdenní tabulky); JS po úspěšném zápisu fetchem přepíše hodnoty místo reloadu.
 
-63. - [ ] Potvrzení hlasového příkazu náhledem (dry-run)
+    Poznámka po dokončení: `GET /api/dashboard_summary` (nová `build_dashboard_summary` v main_service) – po uložení rychlého zápisu se aktualizují karty Dnes/Týden/Měsíc i karta kontrol bez `window.location.reload()`; undo bar zůstává viditelný.
+
+63. - [x] Potvrzení hlasového příkazu náhledem (dry-run)
     Soubor/funkce: services/voice_service.py (`process_voice_command`), static/js/voice-handler.js
     Přínos: Špatně rozpoznaný hlasový příkaz nezapisuje okamžitě – uživatel vidí náhled („12.3. 07:00–16:00, přestávka 1 h") a potvrdí nebo zruší.
     Princip: Parametr `dry_run` v `process_voice_command` – vrátí `entities` bez volání `save_time_entry`; frontend modal s Potvrdit/Zrušit, zápis přes existující `/api/quick_time_entry`.
 
-64. - [ ] „Zpět" (undo) posledního zápisu
+    Poznámka po dokončení: `process_voice_command(..., dry_run=True)` vrací entity bez zápisu; voice-handler.js zobrazí náhled („Rozpoznáno: datum časy“) s tlačítky Potvrdit/Zrušit; Potvrdit odešle zápis přes `/api/quick_time_entry` s `confirm_overwrite: true`.
+
+64. - [x] „Zpět" (undo) posledního zápisu
     Soubor/funkce: blueprints/main.py (nový `POST /api/undo_last`), templates/index.html (toast), services/main_service.py
     Přínos: Po uložení se v toastu objeví akce „Zpět" vracející poslední zápis – uživatel nemusí hledat zálohy ani Excel editor.
     Princip: Session-scoped „last entry" (parametry zápisu, TTL) naplněné při každém úspěšném zápisu; endpoint zavolá mazací službu z bodu 58 + `write_audit("TIME_ENTRY_UNDO", ...)`.
 
-65. - [ ] Export reportu s rozsahem dat a detaily dnů
+    Poznámka po dokončení: `_store_undo_info` ukládá poslední zápis do session; `POST /api/undo_last` volá `delete_entry` (audit `TIME_ENTRY_UNDO`), fallback = mazání Excel buněk; UI: „Zpět“ tlačítko v undo baru na dashboardu.
+
+65. - [x] Export reportu s rozsahem dat a detaily dnů
     Soubor/funkce: services/export_service.py (`build_csv`, `build_pdf`), blueprints/reports.py (`/reports/export/csv`, `/reports/export/pdf`), templates/monthly_report.html
     Přínos: Výkaz pro zákazníka obsáhne i období od–do (místo pevného kalendářního měsíce), název projektu a přehled dnů (datum, zaměstnanci, čas, přestávka, popis, projekt) – bez ručních úprav v Excelu.
     Princip: Rozšíření `build_csv`/`build_pdf` o nepovinný druhý blok s denními řádky z SQLite mirroru a parametry `date_from`/`date_to` v exportních routách.
 
-66. - [ ] Chybějící zápisy: rychlé doplnění z výstrahy
+    Poznámka po dokončení: `build_csv`/`build_pdf` rozšířeny o `daily_entries` + `period_label`, nová `summarize_entries`; exportní routy podporují `date_from`/`date_to` (součty z SQLite mirroru + Denní přehled). monthly_report.html má formulář Export od–do (CSV i PDF).
+
+66. - [x] Chybějící zápisy: rychlé doplnění z výstrahy
     Soubor/funkce: services/phase2_services.py (`find_data_issues`), templates/index.html (karta „Vyžaduje pozornost")
     Přínos: Kliknutím na konkrétní problém („Chybí záznam za 5.12.") se uživatel dostane rovnou do předvyplněného formuláře daného dne – oprava na dvě kliknutí.
     Princip: `find_data_issues` doplnit o datum/druh problému ve struktuře; issues vykreslit jako odkazy na `url_for('main.record_time', next_date=...)`, resp. na úpravu záznamu (bod 58).
+
+
+    Poznámka po dokončení: `find_data_issues` již vrací `date` + `message` – dashboard karta „Vyžaduje pozornost“ nyní uvádí až 3 problémy jako odkazy na předvyplněný formulář (`/zaznam?next_date=...`); JS refresh kartu s odkazy i aktualizuje.

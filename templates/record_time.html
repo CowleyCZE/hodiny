@@ -13,6 +13,18 @@
 {% endblock %}
 
 {% block content %}
+{% if editing_entry %}
+<div class="alert alert-info">
+    ✏️ <strong>Úprava existujícího záznamu</strong> za {{ editing_entry.entry_date }}
+    ({% if editing_entry.is_free_day %}volný den{% else %}{{ editing_entry.start_time }}–{{ editing_entry.end_time }}{% endif %}).
+    Po uložení se původní záznam nahradí.
+    <a href="{{ url_for('reports.zaznamy_view') }}" class="alert-link">Zrušit úpravu</a>
+</div>
+{% elif overwrite_required %}
+<div class="alert alert-warning">
+    ⚠️ Tento den už má záznam. Odešlete formulář znovu a potvrďte přepis.
+</div>
+{% endif %}
 {% if turnus_locked %}
 <div class="alert alert-warning">
     🔒 <strong>Založte nebo vyberte turnus k úpravě.</strong>
@@ -40,6 +52,8 @@
 
     <div class="glass-card">
         <form id="record-time-form" method="POST" action="{{ url_for('main.record_time') }}">
+            {% if editing_entry %}<input type="hidden" name="edit_id" value="{{ editing_entry.id }}">{% endif %}
+            {% if overwrite_required %}<input type="hidden" name="confirm_overwrite" value="on">{% endif %}
             <div class="form-group-modern">
                 <label for="date" class="form-label-modern">Datum záznamu</label>
                 <input type="date" id="date" name="date" value="{{ current_date }}" required
@@ -75,11 +89,21 @@
                         </div>
                     </div>
                 </div>
-                <div class="time-presets" aria-label="Předvolby pracovní doby">
+                <div class="time-presets" id="time-presets" aria-label="Předvolby pracovní doby">
                     <button type="button" class="btn-modern btn-outline-primary time-preset" data-start="07:00" data-end="15:30">7:00–15:30</button>
                     <button type="button" class="btn-modern btn-outline-primary time-preset" data-start="08:00" data-end="16:30">8:00–16:30</button>
                     <button type="button" class="btn-modern btn-outline-primary time-preset" data-start="09:00" data-end="17:30">9:00–17:30</button>
                 </div>
+
+                {% if not editing_entry %}
+                <div class="form-check form-switch p-0 d-flex align-items-center gap-3 mt-2">
+                    <input type="checkbox" id="repeat_week" name="repeat_week" class="form-check-input m-0"
+                        style="width: 40px; height: 20px;">
+                    <label class="form-label-modern mb-0" for="repeat_week">
+                        Zapsat stejnou dobu i pro zbývající pracovní dny tohoto týdne
+                    </label>
+                </div>
+                {% endif %}
                 <div id="duration-preview" class="duration-preview" aria-live="polite"></div>
 
                 <div class="form-group-modern mt-3">
@@ -102,7 +126,7 @@
                 <div class="form-group">
                     <label for="work_description">Popis práce:</label>
                     <textarea id="work_description" name="work_description" rows="3"
-                              placeholder="Podrobný popis vykonané práce pro AI klasifikaci"></textarea>
+                              placeholder="Podrobný popis vykonané práce pro AI klasifikaci">{{ work_description or '' }}</textarea>
                 </div>
             </div>
 
@@ -175,7 +199,48 @@
         document.querySelectorAll('.time-preset').forEach(button => button.addEventListener('click', () => {
             start.value = button.dataset.start; end.value = button.dataset.end; updatePreview();
         }));
-        form.addEventListener('submit', () => localStorage.removeItem(draftKey));
+
+        fetch('/api/recent_presets').then(r => r.json()).then(data => {
+            const container = document.getElementById('time-presets');
+            if (!data.success || !container) return;
+            const existing = new Set([...document.querySelectorAll('.time-preset')].map(b => `${b.dataset.start}-${b.dataset.end}`));
+            data.presets.forEach(preset => {
+                const key = `${preset.start}-${preset.end}`;
+                if (existing.has(key)) return;
+                existing.add(key);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn-modern btn-outline-primary time-preset';
+                button.dataset.start = preset.start;
+                button.dataset.end = preset.end;
+                button.textContent = `${preset.start}–${preset.end}`;
+                button.addEventListener('click', () => { start.value = preset.start; end.value = preset.end; updatePreview(); });
+                container.appendChild(button);
+            });
+        }).catch(() => {});
+
+        form.addEventListener('submit', async (event) => {
+            localStorage.removeItem(draftKey);
+            if (document.getElementById('is_free_day').checked) return;
+            if (form.elements.confirm_overwrite && form.elements.confirm_overwrite.value) return;
+            const dateInput = document.getElementById('date');
+            if (!dateInput || !dateInput.value) return;
+            event.preventDefault();
+            try {
+                const response = await fetch(`/api/entry_exists?date=${encodeURIComponent(dateInput.value)}`);
+                const data = await response.json();
+                if (data.success && data.exists) {
+                    const label = data.entry.is_free_day ? 'volný den' : `${data.entry.start_time}–${data.entry.end_time}`;
+                    if (!confirm(`Tento den už má záznam (${label}). Přepsat?`)) return;
+                    const marker = document.createElement('input');
+                    marker.type = 'hidden';
+                    marker.name = 'confirm_overwrite';
+                    marker.value = 'on';
+                    form.appendChild(marker);
+                }
+            } catch (_) { /* check je nepovinný – server stejně hlídá přepis */ }
+            form.submit();
+        });
         updatePreview();
     });
 </script>

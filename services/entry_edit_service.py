@@ -30,7 +30,7 @@ def delete_entry(excel_manager, database, entry_id, action="TIME_ENTRY_DELETED")
     ]
 
     excel_cleared = 0
-    if not remaining_ids and not entry["is_free_day"]:
+    if not remaining_ids:
         try:
             excel_cleared = excel_manager.smazat_pracovni_dobu(entry["entry_date"], employees)
         except (ValueError, IOError, FileNotFoundError) as error:
@@ -82,7 +82,7 @@ def update_entry(excel_manager, database, entry_id, save_entry_fn, date, start_t
         project_name=project_name,
     )
 
-    if old_entry["entry_date"] != date and not old_entry["is_free_day"]:
+    if old_entry["entry_date"] != date:
         other_ids = [
             item["id"]
             for item in database.list_time_entries(old_entry["entry_date"], old_entry["entry_date"])

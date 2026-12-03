@@ -14,8 +14,13 @@ def _get_voice_processor():
     return _voice_processor
 
 
-def process_voice_command(command_text, employee_manager, excel_manager, hodiny2025_manager, save_time_entry):
-    """Zpracuje textový příkaz a vrátí payload připravený pro frontend."""
+def process_voice_command(command_text, employee_manager, excel_manager, hodiny2025_manager, save_time_entry,
+                          dry_run=False):
+    """Zpracuje textový příkaz a vrátí payload připravený pro frontend.
+
+    S `dry_run=True` se u zápisových akcí jen rozpoznají entity bez zápisu –
+    frontend zobrazí náhled a po potvrzení odešle zápis přes quick entry API.
+    """
     processor = _get_voice_processor()
     processor.employee_manager = employee_manager
     result = processor.process_command(text=command_text)
@@ -43,6 +48,10 @@ def process_voice_command(command_text, employee_manager, excel_manager, hodiny2
         selected_employees = employee_manager.get_vybrani_zamestnanci()
         if not selected_employees:
             return {"success": False, "error": "Nejsou vybráni žádní zaměstnanci"}, 400
+
+        if dry_run:
+            payload["dry_run"] = True
+            return payload, 200
 
         operation_message = save_time_entry(
             excel_manager,

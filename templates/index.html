@@ -137,16 +137,23 @@
     </div>
 
     <div class="summary-cards stagger-animation" aria-label="Souhrn odpracovaných hodin">
-        <div class="summary-card"><span class="summary-label">Dnes</span><strong>{{ '%.2f'|format(period_summary.today_hours) }} h</strong>{% if period_summary.today_free %}<small>volný den</small>{% endif %}</div>
-        <div class="summary-card"><span class="summary-label">Tento týden</span><strong>{{ '%.2f'|format(period_summary.week_hours) }} h</strong></div>
-        <div class="summary-card"><span class="summary-label">Tento měsíc</span><strong>{{ '%.2f'|format(period_summary.month_hours) }} h</strong></div>
+        <div class="summary-card"><span class="summary-label">Dnes</span><strong id="summary-today">{{ '%.2f'|format(period_summary.today_hours) }} h</strong>{% if period_summary.today_free %}<small>volný den</small>{% endif %}</div>
+        <div class="summary-card"><span class="summary-label">Tento týden</span><strong id="summary-week">{{ '%.2f'|format(period_summary.week_hours) }} h</strong></div>
+        <div class="summary-card"><span class="summary-label">Tento měsíc</span><strong id="summary-month">{{ '%.2f'|format(period_summary.month_hours) }} h</strong></div>
         <div class="summary-card"><span class="summary-label">Vybraní lidé</span><strong>{{ selected_employees|length }}</strong></div>
     </div>
-    <div class="glass-card mb-4" style="border-left:5px solid {% if data_issues %}var(--button-warning){% else %}var(--button-success){% endif %};">
+    <div class="glass-card mb-4" id="issues-card" style="border-left:5px solid {% if data_issues %}var(--button-warning){% else %}var(--button-success){% endif %};">
         <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-            <strong>{% if data_issues %}Vyžaduje pozornost: {{ data_issues|length }}{% else %}Kontrola záznamů je v pořádku{% endif %}</strong>
+            <strong id="issues-title">{% if data_issues %}Vyžaduje pozornost: {{ data_issues|length }}{% else %}Kontrola záznamů je v pořádku{% endif %}</strong>
             <a class="btn-modern btn-outline-primary" href="{{ url_for('reports.issues') }}">Otevřít kontroly</a>
         </div>
+        {% if data_issues %}
+        <ul class="mb-0 mt-2 small">
+            {% for issue in data_issues[:3] %}
+            <li><a href="{{ url_for('main.record_time', next_date=issue.date) }}">{{ issue.message }}</a></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
     </div>
     <div class="glass-card mb-4">
         <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
@@ -230,6 +237,12 @@
                     style="background: var(--button-success);">
                     <span>💾</span> Uložit záznam
                 </button>
+                <div id="undo-bar" class="alert alert-success py-2 mt-2 mb-0 d-none">
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <span id="undo-bar-text"></span>
+                        <button type="button" id="undo-button" class="btn-modern btn-outline-secondary btn-sm">Zpět</button>
+                    </div>
+                </div>
                 <div class="punch-actions" aria-label="Rychlé časové akce">
                     <button type="button" class="btn-modern btn-outline-primary" data-punch="arrival">Příchod nyní</button>
                     <button type="button" class="btn-modern btn-outline-primary" data-punch="departure">Odchod nyní</button>
@@ -425,6 +438,50 @@
 
         // Odeslání formuláře
         const submitBtn = quickForm.querySelector('button[type="submit"]');
+        const sendQuickEntry = async (data) => {
+            const response = await fetch('{{ url_for("main.quick_time_entry") }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+            return response;
+        };
+
+        const refreshSummary = async () => {
+            try {
+                const response = await fetch('{{ url_for("main.dashboard_summary") }}');
+                const data = await response.json();
+                if (!data.success) return;
+                const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+                setText('summary-today', `${Number(data.period_summary.today_hours).toFixed(2)} h`);
+                setText('summary-week', `${Number(data.period_summary.week_hours).toFixed(2)} h`);
+                setText('summary-month', `${Number(data.period_summary.month_hours).toFixed(2)} h`);
+                const issuesCard = document.getElementById('issues-card');
+                const issuesTitle = document.getElementById('issues-title');
+                if (issuesCard && issuesTitle) {
+                    issuesCard.style.borderLeft = `5px solid var(--${data.data_issues.length ? 'button-warning' : 'button-success'})`;
+                    issuesTitle.textContent = data.data_issues.length
+                        ? `Vyžaduje pozornost: ${data.data_issues.length}`
+                        : 'Kontrola záznamů je v pořádku';
+                    issuesCard.querySelectorAll('ul').forEach(list => list.remove());
+                    if (data.data_issues.length) {
+                        const list = document.createElement('ul');
+                        list.className = 'mb-0 mt-2 small';
+                        data.data_issues.slice(0, 3).forEach(issue => {
+                            const item = document.createElement('li');
+                            const link = document.createElement('a');
+                            link.href = `{{ url_for('main.record_time') }}?next_date=${encodeURIComponent(issue.date)}`;
+                            link.textContent = issue.message;
+                            item.appendChild(link);
+                            list.appendChild(item);
+                        });
+                        issuesCard.appendChild(list);
+                    }
+                }
+            } catch (error) { console.error('Nelze obnovit souhrn dashboardu', error); }
+        };
 
         quickForm.addEventListener('submit', async function (e) {
             e.preventDefault();
@@ -444,38 +501,65 @@
                 start_time: formData.get('start_time'),
                 end_time: formData.get('end_time'),
                 lunch_duration: formData.get('lunch_duration'),
-                is_free_day: formData.get('is_free_day') === 'on'
+                is_free_day: formData.get('is_free_day') === 'on',
+                confirm_overwrite: formData.get('confirm_overwrite') === 'on'
             };
 
             try {
-                const response = await fetch('{{ url_for("main.quick_time_entry") }}', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(data)
-                });
+                let response = await sendQuickEntry(data);
+                let result = await response.json();
 
-                const result = await response.json();
+                if (response.status === 409 && result.requires_confirmation) {
+                    if (!confirm(result.error)) {
+                        submitBtn.disabled = false;
+                        submitBtn.classList.remove('btn-loading');
+                        return;
+                    }
+                    data.confirm_overwrite = true;
+                    response = await sendQuickEntry(data);
+                    result = await response.json();
+                }
 
                 if (result.success) {
                     localStorage.removeItem('hodiny_quick_entry_draft');
                     showToast('Záznam byl úspěšně uložen!', 'success');
-                    // Refresh dat po krátké pauze pro lepší UX
-                    setTimeout(() => window.location.reload(), 1000);
+                    const undoBar = document.getElementById('undo-bar');
+                    const undoText = document.getElementById('undo-bar-text');
+                    if (undoBar && undoText) {
+                        undoText.textContent = result.message || 'Záznam uložen.';
+                        undoBar.classList.remove('d-none');
+                    }
+                    await refreshSummary();
                 } else {
                     showToast('Chyba: ' + (result.error || 'Neznámá chyba'), 'error');
-                    submitBtn.disabled = false;
-                    submitBtn.classList.remove('btn-loading');
                 }
             } catch (error) {
                 showToast('Chyba při komunikaci se serverem', 'error');
                 console.error(error);
+            } finally {
                 submitBtn.disabled = false;
                 submitBtn.classList.remove('btn-loading');
             }
         });
-    });
+
+        const undoButton = document.getElementById('undo-button');
+        if (undoButton) {
+            undoButton.addEventListener('click', async () => {
+                try {
+                    const response = await fetch('{{ url_for("main.undo_last") }}', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+                    });
+                    const result = await response.json();
+                    if (result.success) {
+                        showToast(result.message, 'success');
+                        document.getElementById('undo-bar').classList.add('d-none');
+                        await refreshSummary();
+                    } else {
+                        showToast(result.error || 'Není co vracet.', 'error');
+                    }
+                } catch (error) { showToast('Záznam se nepodařilo vrátit', 'error'); }
+            });
+        }    });
 
     // Funkce pro výpočet ISO čísla týdne
     function getWeekNumber(date) {

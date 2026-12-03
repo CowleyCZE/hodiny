@@ -50,6 +50,7 @@
                         <th scope="col">Přestávka</th>
                         <th scope="col">Typ</th>
                         <th scope="col">Popis práce</th>
+                        <th scope="col">Akce</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -61,6 +62,20 @@
                         <td>{{ '%g'|format(entry.lunch_duration) }} h</td>
                         <td>{% if entry.is_free_day %}<span class="badge-free">volný den</span>{% else %}<span class="badge-work">práce</span>{% endif %}</td>
                         <td>{% if entry.work_description %}{{ entry.work_description }}{% else %}<span class="no-desc">—</span>{% endif %}</td>
+                        <td>
+                            <div class="d-flex gap-1">
+                                <a class="btn-modern btn-outline-primary btn-sm"
+                                    href="{{ url_for('main.record_time', edit_id=entry.id) }}">Upravit</a>
+                                <form method="post" action="{{ url_for('reports.delete_entry_route') }}"
+                                    onsubmit="return confirm('Opravdu smazat záznam za {{ entry.entry_date }}?');">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="entry_id" value="{{ entry.id }}">
+                                    <input type="hidden" name="month" value="{{ month }}">
+                                    <input type="hidden" name="year" value="{{ year }}">
+                                    <button type="submit" class="btn-modern btn-outline-secondary btn-sm">Smazat</button>
+                                </form>
+                            </div>
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>

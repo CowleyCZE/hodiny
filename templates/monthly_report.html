@@ -59,6 +59,29 @@
             <a class="btn-modern btn-outline-primary" href="{{ url_for('reports.statistics', month=current_month, year=current_year) }}">Statistiky</a>
             <a class="btn-modern btn-outline-primary" href="{{ url_for('reports.issues') }}">Kontrola záznamů</a>
         </div>
+
+        <h3 class="mb-3 mt-4">🗓️ Export podle rozsahu dat</h3>
+        <form method="GET" id="range-export-form" class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <div class="form-group-modern">
+                    <label for="date_from" class="form-label-modern">Od</label>
+                    <input type="date" class="form-control-modern" id="date_from" name="date_from" required>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="form-group-modern">
+                    <label for="date_to" class="form-label-modern">Do</label>
+                    <input type="date" class="form-control-modern" id="date_to" name="date_to" required>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn-modern btn-outline-primary w-100" formaction="{{ url_for('reports.export_csv') }}">Export CSV (od–do)</button>
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn-modern btn-outline-primary w-100" formaction="{{ url_for('reports.export_pdf') }}">Export PDF (od–do)</button>
+            </div>
+        </form>
+        <small class="text-muted d-block mt-2">Export obsahuje součty podle zaměstnanců i denní přehled (datum, čas, přestávka, popis) z evidence záznamů.</small>
     </div>
 
     {% if report_data is not none %}

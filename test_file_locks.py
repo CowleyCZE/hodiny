@@ -6,8 +6,10 @@ import threading
 import pytest
 from openpyxl import Workbook, load_workbook
 
+import app as app_module
 from app import app
 from config import Config
+from services.database import Database
 
 
 def _make_template(excel_path):
@@ -27,6 +29,9 @@ def lock_client(tmp_path, monkeypatch):
     excel_path = tmp_path / "excel"
     data_path.mkdir(parents=True)
     excel_path.mkdir(parents=True)
+
+    # Izolovaná SQLite databáze pro test (mirror zápisů nečte data repa).
+    monkeypatch.setattr(app_module, "database", Database(tmp_path / "hodiny.sqlite3"))
 
     monkeypatch.setattr(Config, "DATA_PATH", data_path)
     monkeypatch.setattr(Config, "EXCEL_BASE_PATH", excel_path)

@@ -53,6 +53,72 @@ def _week_hours_across_months(excel_manager, employees, reference_date, month_da
     return round(total, 2)
 
 
+def get_existing_entry(database, date):
+    """Vrátí první záznam daného dne z SQLite mirroru, jinak None."""
+    if not database or not date:
+        return None
+    try:
+        entries = database.list_time_entries(date, date)
+    except (OSError, RuntimeError, AttributeError) as error:
+        logger.warning("Nelze ověřit existující záznamy pro %s: %s", date, error)
+        return None
+    return entries[0] if entries else None
+
+
+def build_dashboard_summary(excel_manager, settings, employees=None):
+    """Sestaví lehký souhrn dashboardu pro aktualizaci bez reloadu stránky."""
+    del settings
+    current_datetime = dt.datetime.now()
+    period_summary = {"today_hours": 0.0, "week_hours": 0.0, "month_hours": 0.0, "today_free": False}
+    data_issues = []
+    current_week_data = None
+
+    try:
+        if optimize_excel_operations():
+            current_week_data = excel_manager.get_current_week_data()
+            month_data = excel_manager.generate_calendar_data(current_datetime.month, current_datetime.year, employees)
+            month_report = excel_manager.generate_monthly_report(
+                current_datetime.month, current_datetime.year, employees
+            )
+            today = month_data.get(current_datetime.date().isoformat(), {})
+            period_summary["today_hours"] = today.get("hours", 0.0)
+            period_summary["today_free"] = today.get("free_days", 0) > 0 and today.get("hours", 0.0) == 0
+            period_summary["month_hours"] = round(sum(item["total_hours"] for item in month_report.values()), 2)
+            period_summary["week_hours"] = _week_hours_across_months(
+                excel_manager, employees, current_datetime.date(), month_data
+            )
+            month_start = current_datetime.date().replace(day=1)
+            active_turnus_for_issues = get_active_turnus()
+            turnus_start_for_issues = (
+                dt.date.fromisoformat(active_turnus_for_issues["start_date"])
+                if active_turnus_for_issues
+                else None
+            )
+            data_issues = find_data_issues(
+                month_data, employees or [], month_start, current_datetime.date(),
+                turnus_start=turnus_start_for_issues
+            )
+    except Exception:
+        logger.exception("Chyba při sestavování souhrnu dashboardu – Excel data nebudou zobrazena.")
+        return {
+            "excel_exists": False,
+            "week_number": current_datetime.isocalendar().week,
+            "current_date": current_datetime.strftime("%Y-%m-%d"),
+            "period_summary": period_summary,
+            "data_issues": [],
+            "current_week_data": None,
+        }
+
+    return {
+        "excel_exists": True,
+        "week_number": current_datetime.isocalendar().week,
+        "current_date": current_datetime.strftime("%Y-%m-%d"),
+        "period_summary": period_summary,
+        "data_issues": data_issues,
+        "current_week_data": current_week_data,
+    }
+
+
 def build_dashboard_context(excel_manager, settings, employees=None):
     """Sestaví data pro úvodní dashboard."""
     cleanup_temp_files(Config.EXCEL_BASE_PATH)
@@ -147,41 +213,36 @@ def send_active_excel_email(excel_manager):
         smtp.send_message(message)
 
 
-def save_time_entry(
-    excel_manager,
-    hodiny2025_manager,
-    date,
-    start_time,
-    end_time,
-    lunch_duration,
-    employees,
-    is_free_day,
-    work_description="",
-    project_name="",
-    validate_turnus=True,
-):
-    """Zapíše pracovní dobu nebo volný den do všech relevantních workbooků."""
-    del hodiny2025_manager
+def _remaining_week_workdays(date_str):
+    """Vrátí pracovní dny (Po–Pá) ISO týdne daného data, které jsou po něm."""
+    base = dt.date.fromisoformat(date_str)
+    monday = base - dt.timedelta(days=base.weekday())
+    return [
+        (monday + dt.timedelta(days=offset)).isoformat()
+        for offset in range(5)
+        if monday + dt.timedelta(days=offset) > base
+    ]
 
-    if not resolve_edit_filename():
-        # Bez aktivního ani vybraného turnusu jsou zápisy zamčené –
-        # uživatel musí založit turnus nebo vybrat uzavřený turnus k úpravě.
-        raise ValueError(NO_TURNUS_MESSAGE)
 
+def _save_entry_for_date(excel_manager, date, start_time, end_time, lunch_duration, employees,
+                         is_free_day, work_description, project_name, validate_turnus,
+                         with_backup=True):
+    """Zapíše jeden den docházky (volný den nebo pracovní dobu) a vrátí hlášku."""
     if validate_turnus:
         is_valid, validation_error, _ = validate_date_for_entry(date)
         if not is_valid:
             logger.warning("Zápis docházky zamítnut pro datum %s: %s", date, validation_error)
             raise ValueError(validation_error)
 
-    active_path = excel_manager.get_active_file_path()
-    if isinstance(active_path, (str, Path)):
-        try:
-            create_backup(active_path, Config.BACKUP_PATH, "before_entry")
-            prune_backups(Config.BACKUP_PATH, keep=50)
-        except (FileNotFoundError, OSError) as error:
-            # Záloha nesmí zabránit běžnému zápisu, pokud soubor ještě neexistuje.
-            logger.warning("Automatickou zálohu se nepodařilo vytvořit: %s", error)
+    if with_backup:
+        active_path = excel_manager.get_active_file_path()
+        if isinstance(active_path, (str, Path)):
+            try:
+                create_backup(active_path, Config.BACKUP_PATH, "before_entry")
+                prune_backups(Config.BACKUP_PATH, keep=50)
+            except (FileNotFoundError, OSError) as error:
+                # Záloha nesmí zabránit běžnému zápisu, pokud soubor ještě neexistuje.
+                logger.warning("Automatickou zálohu se nepodařilo vytvořit: %s", error)
 
     if is_free_day:
         success = excel_manager.ulozit_pracovni_dobu(
@@ -231,6 +292,62 @@ def save_time_entry(
     )
     _mirror_entry(date, start_time, end_time, lunch_duration, False, employees, excel_manager, work_description)
     return f"Pracovní doba pro {date} byla zaznamenána pro {len(employees)} zaměstnanců"
+
+
+def save_time_entry(
+    excel_manager,
+    hodiny2025_manager,
+    date,
+    start_time,
+    end_time,
+    lunch_duration,
+    employees,
+    is_free_day,
+    work_description="",
+    project_name="",
+    validate_turnus=True,
+    repeat_week=False,
+):
+    """Zapíše pracovní dobu nebo volný den do všech relevantních workbooků.
+
+    S `repeat_week=True` se stejná doba zapíše i pro zbývající pracovní dny
+    (Po–Pá) ISO týdne zadaného data – každé datum se zvlášť validuje proti
+    turnusu; první neplatný den zápis ukončí (částečný úspěch se zachová).
+    """
+    del hodiny2025_manager
+
+    if not resolve_edit_filename():
+        # Bez aktivního ani vybraného turnusu jsou zápisy zamčené –
+        # uživatel musí založit turnus nebo vybrat uzavřený turnus k úpravě.
+        raise ValueError(NO_TURNUS_MESSAGE)
+
+    dates = [date]
+    if repeat_week:
+        dates += _remaining_week_workdays(date)
+
+    written_dates = []
+    for index, entry_date in enumerate(dates):
+        try:
+            _save_entry_for_date(
+                excel_manager, entry_date, start_time, end_time, lunch_duration, employees,
+                is_free_day, work_description, project_name, validate_turnus,
+                with_backup=(index == 0),
+            )
+        except ValueError as error:
+            if index == 0:
+                raise
+            logger.warning("Hromadný zápis pro %s přeskočen: %s", entry_date, error)
+            break
+        written_dates.append(entry_date)
+
+    if len(written_dates) == 1:
+        if is_free_day:
+            return f"Volný den pro {written_dates[0]} byl zaznamenán pro {len(employees)} zaměstnanců"
+        return f"Pracovní doba pro {written_dates[0]} byla zaznamenána pro {len(employees)} zaměstnanců"
+    return (
+        f"Zaznamenáno {len(written_dates)} dnů ({written_dates[0]}–{written_dates[-1]}) "
+        f"pro {len(employees)} zaměstnanců"
+    )
 
 
 def _mirror_entry(date, start_time, end_time, lunch_duration, is_free_day, employees, excel_manager,

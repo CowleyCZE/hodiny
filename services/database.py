@@ -140,6 +140,39 @@ class Database:
                 ),
             )
 
+    def get_time_entry(self, entry_id):
+        """Vrátí jeden záznam podle id, jinak None."""
+        with self.connection() as connection:
+            row = connection.execute("SELECT * FROM time_entries WHERE id=?", (entry_id,)).fetchone()
+        return dict(row) if row else None
+
+    def delete_time_entry(self, entry_id):
+        """Smaže záznam podle id; vrátí True, pokud byl skutečně smazán."""
+        with self.connection() as connection:
+            cursor = connection.execute("DELETE FROM time_entries WHERE id=?", (entry_id,))
+            return cursor.rowcount > 0
+
+    def recent_time_presets(self, limit=3, scan=50):
+        """Vrátí nejnovější unikátní páry (start, end) z historie zápisů."""
+        presets = []
+        seen = set()
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT start_time,end_time FROM time_entries "
+                "WHERE start_time IS NOT NULL AND end_time IS NOT NULL AND is_free_day=0 "
+                "ORDER BY id DESC LIMIT ?",
+                (scan,),
+            )
+            for row in rows:
+                pair = (row["start_time"], row["end_time"])
+                if pair in seen or not pair[0] or not pair[1]:
+                    continue
+                seen.add(pair)
+                presets.append({"start": pair[0], "end": pair[1]})
+                if len(presets) >= limit:
+                    break
+        return presets
+
     def list_time_entries(self, start_date, end_date, employee=None):
         """Vrátí záznamy v uzavřeném intervalu dat, volitelně filtrované podle zaměstnance."""
         query = (

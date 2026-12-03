@@ -273,6 +273,57 @@ def write_time_entry_to_sheet(
                 _write_sheet_cell(sheet, project_row, project_col, f"NÁZEV PROJEKTU : {current_project_name}")
 
 
+def clear_time_entry_from_sheet(sheet, sheet_name, date_obj, employees, get_cell_coordinates):
+    """Vymaže docházku daného dne z listu (hodiny zaměstnanců a časy příchodu/odchodu)."""
+    weekday = date_obj.weekday()
+    total_hours_base = _resolve_base_coordinate(get_cell_coordinates, "total_hours", sheet_name, "weekly_time")
+    start_time_base = _resolve_base_coordinate(get_cell_coordinates, "start_time", sheet_name, "weekly_time")
+    end_time_base = _resolve_base_coordinate(get_cell_coordinates, "end_time", sheet_name, "weekly_time")
+    employee_start_row, employee_name_column = _resolve_employee_anchor(get_cell_coordinates, sheet_name)
+
+    hours_column = _resolve_weekday_column(total_hours_base, weekday)
+    start_column = _resolve_weekday_column(start_time_base, weekday)
+    end_column = _resolve_weekday_column(end_time_base, weekday)
+
+    if hours_column is None:
+        hours_column = 2 + (weekday * 2)
+    if start_column is None:
+        start_column = 2 + (weekday * 2)
+    if end_column is None:
+        end_column = 3 + (weekday * 2)
+
+    cleared_employees = 0
+    for employee in employees:
+        row_index = None
+        for candidate in range(employee_start_row, sheet.max_row + 1):
+            if sheet.cell(row=candidate, column=employee_name_column).value == employee:
+                row_index = candidate
+                break
+        if row_index is None:
+            continue
+        cell = sheet.cell(row=row_index, column=hours_column)
+        if isinstance(cell, MergedCell):
+            continue
+        cell.value = None
+        cleared_employees += 1
+
+    if start_time_base:
+        _write_sheet_cell(sheet, start_time_base[0], start_column, None)
+    else:
+        cell = sheet.cell(row=7, column=start_column)
+        if not isinstance(cell, MergedCell):
+            cell.value = None
+
+    if end_time_base:
+        _write_sheet_cell(sheet, end_time_base[0], end_column, None)
+    else:
+        cell = sheet.cell(row=7, column=end_column)
+        if not isinstance(cell, MergedCell):
+            cell.value = None
+
+    return cleared_employees
+
+
 def get_current_week_preview(workbook, week_number):
     """Vrátí omezený náhled dat pro aktuální nebo zadaný týden."""
     sheet_name_dynamic = f"{Config.EXCEL_WEEK_SHEET_TEMPLATE_NAME} {week_number}"

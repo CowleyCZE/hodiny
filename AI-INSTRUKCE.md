@@ -1,6 +1,12 @@
 # AI-INSTRUKCE pro projekt Hodiny
 
-Soběstačný pracovní postup pro AI agenta. Než začneš cokoli měnit, přečti si celý tento soubor a soubor `AI-KONTEXT.md` (rychlý přehled projektu: příkazy, architektura, model turnusových souborů, mapování buněk, datová schémata, konvence a pasti) a `opravy-todo.md` v kořenu projektu.
+Soběstačný pracovní postup pro AI agenta. Než začneš cokoli měnit, přečti si celý tento soubor, soubor `PROJECT_INSTRUCTION.md` (nadřazený pracovní postup: git workflow, eskalační pravidla, known issues), soubor `AI-KONTEXT.md` (rychlý přehled projektu: příkazy, architektura, model turnusových souborů, mapování buněk, datová schémata, konvence a pasti) a `opravy-todo.md` v kořenu projektu.
+
+## 0. Git workflow (souhrn)
+
+- Práce přímo na hlavní větvi `main`: po každém dokončeném bodu commit a `git push origin main`. Žádné pracovní větve ani pull requesty.
+- Před pushem zkontroluj `git status` a `git log --oneline -5`. Při odmítnutí ochranou větve vypiš chybu a požádej uživatele o úpravu nastavení; nikdy `--force`.
+- Detaily v `PROJECT_INSTRUCTION.md` (sekce 2).
 
 ## 1. O projektu
 
@@ -84,13 +90,20 @@ Nikdy neodpovídej jen „to nemůžu". Rozhodni dle tabulky v sekci 6 a zvol je
 ```
 ### PROMPT PRO CLI AI
 Pracovní adresář: /home/cowley/Documents/Github/hodiny/
-Kontext: <co je třeba vědět, např. „Flask aplikace Hodiny, testy: python -m pytest -q, lint: python -m flake8">
-Úkol: <konkrétní popis, přesné soubory a funkce, požadovaná změna>
+Kontext: <co je třeba vědět, např. „Flask aplikace Hodiny, testy: python3 -m pytest -q, lint: python3 -m flake8">
+Úkol: <čísla bodů z opravy-todo.md, konkrétní popis, přesné soubory a funkce, požadovaná změna>
 Kroky:
 1. <krok 1>
 2. <krok 2>
-Ověření úspěchu: <příkaz/kritérium, např. „python -m pytest -q projde a python -m flake8 nehlásí chybu v upravených souborech">
-Zachyť stdout i stderr všech příkazů a na konci napiš krátké shrnutí (soubory, změny, výsledek ověření).
+Pravidla:
+- Pracuj přímo na větvi main; žádné pracovní větve ani pull requesty; žádný --force.
+- Před pushem zkontroluj git status a git log --oneline -5; push na origin main.
+- Commit zprávy v češtině s trailerem:
+  Co-authored-by: CowleyCZE <CowleyCZE@users.noreply.github.com>
+- Nezapisuj ručně do excel/ ani data/ (jen přes služby aplikace pod EXCEL_FILES_LOCK); žádné destruktivní akce; žádné tokeny/heslá/.env do repa či logů.
+- Reporty/výstupy ukládej jako .md v repu, např. docs/cli_report_<datum>.md.
+Ověření úspěchu: <příkaz/kritérium, např. „python3 -m pytest -q projde a python3 -m flake8 je bez výstupu“>
+Na závěr napiš stručnou zprávu PRO HLAVNÍ AI s výsledky pro každý bod: co se povedlo, naměřené hodnoty/výstupy, kde jsou uloženy reporty, co zbylo.
 ### KONEC PROMPTU
 ```
 
@@ -99,14 +112,18 @@ Příklad pro tento projekt – dočištění lintu:
 ```
 ### PROMPT PRO CLI AI
 Pracovní adresář: /home/cowley/Documents/Github/hodiny/
-Kontext: Flask aplikace Hodiny (Python 3.12). Lint: python -m flake8 (max-line-length 120 z setup.cfg). Testy: python -m pytest -q.
-Úkol: Odstranit všechna flake8 varování (aktuálně ~53), zejména v hodiny2025_manager.py (E221, E241, E128, E501, W293, F841 na ř. 223 – nepoužitá proměnná last_row), F401/F841 v test_turnus_service.py a test_turnus_routes.py, E501 v blueprints/reports.py:117.
+Kontext: Flask aplikace Hodiny (Python 3.12). Lint: python3 -m flake8 (max-line-length 120 z setup.cfg). Testy: python3 -m pytest -q.
+Úkol: Odstranit všechna flake8 varování (aktuální počet si ověř vlastním během python3 -m flake8), zejména v hodiny2025_manager.py, test_turnus_service.py, test_turnus_routes.py a blueprints/reports.py.
 Kroky:
-1. Spusť python -m flake8 a ulož si výpis.
+1. Spusť python3 -m flake8 a ulož si výpis.
 2. Oprav varování; pro hodiny2025_manager.py použij black --line-length 120 hodiny2025_manager.py a dopiluj ručně.
-3. Nemať žádnou funkční logiku (jen mezery, importy, nepoužité proměnné, délku řádků).
-Ověření úspěchu: python -m flake8 bez výstupu (exit code 0) a python -m pytest -q = 89+ passed.
-Zachyť stdout i stderr obou příkazů a napiš krátké shrnutí změněných souborů.
+3. Nemaž žádnou funkční logiku (jen mezery, importy, nepoužité proměnné, délku řádků).
+Pravidla:
+- Pracuj přímo na větvi main; žádné pracovní větve ani pull requesty; žádný --force.
+- Commit zprávy v češtině s trailerem: Co-authored-by: CowleyCZE <CowleyCZE@users.noreply.github.com>
+- Nezapisuj ručně do excel/ ani data/.
+Ověření úspěchu: python3 -m flake8 bez výstupu (exit code 0) a python3 -m pytest -q = vše passed.
+Na závěr napiš stručnou zprávu PRO HLAVNÍ AI: změněné soubory, výsledky obou kontrol, kam jsi uložil report (docs/cli_report_<datum>.md).
 ### KONEC PROMPTU
 ```
 

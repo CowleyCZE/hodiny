@@ -1,6 +1,6 @@
 # AI-KONTEXT – rychlý přehled projektu Hodiny
 
-Účel: jeden dokument se všemi informacemi, které AI obvykle hledá před začátkem práce (příkazy, architektura, mapování buněk, datová schémata, konvence, pasti). Zdrojové detaily zůstávají v odkazovaných souborech. Poslední aktualizace: 2026-12-03 (stav po bodu 66 + MCP server, 162 testů).
+Účel: jeden dokument se všemi informacemi, které AI obvykle hledá před začátkem práce (příkazy, architektura, mapování buněk, datová schémata, konvence, pasti). Zdrojové detaily zůstávají v odkazovaných souborech. Poslední aktualizace: 2026-12-26 (bod 67 – Groq Whisper přepis hlasových příkazů).
 
 > Pracovní postup a pravidla jsou v `AI-INSTRUKCE.md`, seznam úkolů v `opravy-todo.md`. Tento soubor je jen faktický kontext – po každé větší změně ho aktualizuj.
 
@@ -21,7 +21,7 @@
 ## 2. Architektura – kdo co dělá
 
 - `app.py` – bootstrap, before_request (načte settings do session, nastaví `g.excel_manager`/`g.zalohy_manager`/`g.hodiny2025_manager`/`g.database`, `update_project_info` dle aktivního turnusu), webhook.
-- `blueprints/` – **tenké** routy (flash/redirect/render + try/except): `main` (dashboard `/`, záznam `/zaznam`, quick entry `/api/quick_time_entry`, uprava záznamu `GET/POST /zaznam?edit_id=`, `GET /api/entry_exists`, `GET /api/dashboard_summary`, `GET /api/recent_presets`, `POST /api/undo_last`), `employees`, `reports` (zálohy, reporty, audit, mazání `POST /zaznamy/smazat`, export CSV/PDF od–do), `excel` (upload/viewer/editor), `settings`, `configuration` (mapování buněk), `turnus` (turnusy `/turnusy`), `auth`.
+- `blueprints/` – **tenké** routy (flash/redirect/render + try/except): `main` (dashboard `/`, záznam `/zaznam`, quick entry `/api/quick_time_entry`, uprava záznamu `GET/POST /zaznam?edit_id=`, `GET /api/entry_exists`, `GET /api/dashboard_summary`, `GET /api/recent_presets`, `POST /api/undo_last`, `POST /voice-command`, `POST /voice-transcribe` – multipart audio → Groq Whisper → dry-run náhled, CSRF přes meta `csrf-token` v base.html), `employees`, `reports` (zálohy, reporty, audit, mazání `POST /zaznamy/smazat`, export CSV/PDF od–do), `excel` (upload/viewer/editor), `settings`, `configuration` (mapování buněk), `turnus` (turnusy `/turnusy`), `auth`.
 - `services/` – doménová logika:
   - `main_service.save_time_entry` – centrální vstupní bod zápisu docházky (validace turnusu, záloha, audit, mirror do SQLite; `repeat_week` hromadný zápis celého pracovního týdne).
   - `main_service.build_dashboard_summary` – lehký souhrn dashboardu pro refresh bez reloadu (karty, výstrahy, data týdne).
@@ -31,7 +31,7 @@
   - `excel_week_service` – kopie listu `Týden` a zápis docházky do listů `Týden N`.
   - `excel_config_service` – dynamické mapování buněk z `config.json` (case-insensitive soubory i listy).
   - `settings_service` – `settings.json` (TTL cache 3 s, whitelist klíčů v `_merge_app_settings` – **nový klíč tam musí být**, jinak se při uložení zahodí!).
-  - `excel_report_service`, `excel_view_service`, `zalohy_history_service`, `phase2_services` (audit/zálohy/statistiky), `voice_service` (podporuje `dry_run=True` náhled bez zápisu), `sync_service`, `auth_service`, `database` (metody `get_time_entry`/`delete_time_entry`/`recent_time_presets`), `export_service` (`summarize_entries`, `build_csv`/`build_pdf` s `daily_entries`/`period_label`).
+  - `excel_report_service`, `excel_view_service`, `zalohy_history_service`, `phase2_services` (audit/zálohy/statistiky), `voice_service` (podporuje `dry_run=True` náhled bez zápisu), `groq_whisper_service` (přepis audia přes Groq Whisper, jen stdlib urllib, klíč z env `GROQ_API_KEY`, bez klíče/limitu frontend padá na Web Speech API), `sync_service`, `auth_service`, `database` (metody `get_time_entry`/`delete_time_entry`/`recent_time_presets`), `export_service` (`summarize_entries`, `build_csv`/`build_pdf` s `daily_entries`/`period_label`).
 - Excel manažeři (v kořeni):
   - `excel_manager.py` (`ExcelManager`) – zápis docházky do turnusového souboru, cache workbooků (`_SHARED_WORKBOOK_CACHE`, klíč = absolutní cesta), atomic save, `update_project_info`.
   - `zalohy_manager.py` (`ZalohyManager`) – list `ZÁLOHY` (zálohy zaměstnanců, 2 možnosti B6/D6).

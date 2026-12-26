@@ -183,3 +183,55 @@ def test_calendar_route_is_available(main_client):
 
     assert response.status_code == 200
     assert "Kalendář hodin" in response.get_data(as_text=True)
+
+
+def test_voice_transcribe_route_returns_dry_run_preview(main_client, monkeypatch):
+    import io
+
+    import blueprints.main as main_blueprint
+
+    monkeypatch.setattr(
+        main_blueprint,
+        "transcribe_audio",
+        lambda audio, filename, mimetype: {
+            "text": "zapiš práci dnes od 7:00 do 15:00",
+            "model": "whisper-large-v3-turbo",
+            "language": "cs",
+            "provider": "groq_whisper",
+        },
+    )
+    response = main_client.post(
+        "/voice-transcribe",
+        data={"audio": (io.BytesIO(b"fake-audio"), "hlasovy-prikaz.webm")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["dry_run"] is True
+    assert data["transcript"] == "zapiš práci dnes od 7:00 do 15:00"
+    assert data["entities"]["action"] == "record_time"
+    assert data["transcription"]["provider"] == "groq_whisper"
+    assert "operation_result" not in data
+
+
+def test_voice_transcribe_without_key_is_503_for_browser_fallback(main_client, monkeypatch):
+    import io
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    response = main_client.post(
+        "/voice-transcribe",
+        data={"audio": (io.BytesIO(b"fake-audio"), "hlasovy-prikaz.webm")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 503
+    assert response.get_json()["code"] == "groq_not_configured"
+
+
+def test_voice_transcribe_requires_audio(main_client):
+    response = main_client.post("/voice-transcribe", data={}, content_type="multipart/form-data")
+
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "missing_audio"

@@ -16,64 +16,195 @@ const loadingIndicator = document.getElementById('loading-indicator');
 
 let recognition;
 let isListening = false;
+let mediaRecorder = null;
+let mediaStream = null;
+let recordedChunks = [];
+let recordingTimer = null;
+const MAX_RECORDING_MS = 60000; // hlasový příkaz; chrání free limit Groqu
 
-// Inicializace Web Speech API
+// Záložní rozpoznávání v prohlížeči (Web Speech API, hlavně Chrome).
+// Primární cesta je nahrávka přes MediaRecorder -> Groq Whisper na serveru,
+// která funguje i v prohlížečích bez Web Speech API.
 try {
-    // Pro Chrome a podobné prohlížeče
     window.SpeechRecognition = window.SpeechRecognition || webkitSpeechRecognition;
     recognition = new window.SpeechRecognition();
-    
-    // Nastavení parametrů
-    recognition.continuous = false; // Rozpoznávání se zastaví po první promluvě.
-    recognition.interimResults = false; // Chceme pouze finální výsledky.
-    recognition.lang = 'cs-CZ'; // Nastavení jazyka na češtinu.
-    recognition.maxAlternatives = 1; // Počet alternativních transkriptů (chceme jen nejlepší).
-    
-    // Event handler: Spustí se, když Web Speech API začne naslouchat.
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = 'cs-CZ';
+    recognition.maxAlternatives = 1;
+
     recognition.onstart = () => {
         isListening = true;
-        voiceButton.classList.add('active'); // Vizuální zpětná vazba tlačítka
-        voiceResult.textContent = 'Naslouchám...'; // Informace pro uživatele
-        loadingIndicator.style.display = 'inline-block'; // Zobrazení indikátoru načítání
+        voiceButton.classList.add('active');
+        if (!voiceResult.textContent.includes('prohlížeči')) {
+            voiceResult.textContent = 'Naslouchám...';
+        }
+        loadingIndicator.style.display = 'inline-block';
     };
-    
-    // Event handler: Spustí se, když Web Speech API přestane naslouchat.
+
     recognition.onend = () => {
         isListening = false;
         voiceButton.classList.remove('active');
         loadingIndicator.style.display = 'none';
     };
-    
-    // Event handler: Spustí se, když jsou k dispozici výsledky rozpoznávání.
+
     recognition.onresult = (event) => {
-        const transcript = event.results[0][0].transcript.trim(); // Získání rozpoznaného textu
-        voiceResult.textContent = `Rozpoznáno: ${transcript}`; // Zobrazení textu uživateli
-        
-        // Odeslání rozpoznaného textu na server k dalšímu zpracování
+        const transcript = event.results[0][0].transcript.trim();
+        voiceResult.textContent = `Rozpoznáno: ${transcript}`;
         sendVoiceCommandToServer(transcript);
     };
-    
-    // Event handler: Spustí se při chybě v procesu rozpoznávání.
+
     recognition.onerror = (event) => {
-        console.error('Chyba při hlasovém rozpoznávání:', event.error); // Logování chyby do konzole
-        voiceResult.textContent = `Chyba: ${event.error}`; // Zobrazení chyby uživateli
+        console.error('Chyba při hlasovém rozpoznávání:', event.error);
+        voiceResult.textContent = `Chyba: ${event.error}`;
         isListening = false;
         voiceButton.classList.remove('active');
         loadingIndicator.style.display = 'none';
     };
-    
 } catch (error) {
-    console.error('Web Speech API není podporováno v tomto prohlížeči:', error);
-    voiceButton.disabled = true;
-    voiceResult.textContent = 'Hlasové rozpoznávání není podporováno v tomto prohlížeči.';
+    recognition = null;
+    console.info('Web Speech API není podporováno, použije se nahrávka přes Groq Whisper.');
+}
+
+function canRecordAudio() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+}
+
+function pickRecordingMimeType() {
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg'];
+    return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+}
+
+function extensionForMimeType(mimeType) {
+    if (mimeType.includes('mp4')) return 'm4a';
+    if (mimeType.includes('ogg')) return 'ogg';
+    if (mimeType.includes('wav')) return 'wav';
+    return 'webm';
+}
+
+function stopRecordingTracks() {
+    if (recordingTimer) {
+        clearTimeout(recordingTimer);
+        recordingTimer = null;
+    }
+    if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+    }
+}
+
+async function startGroqRecording() {
+    try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (error) {
+        console.error('Mikrofon není dostupný:', error);
+        if (recognition) {
+            voiceResult.textContent = 'Mikrofon pro nahrávku není dostupný, zkouším rozpoznávání v prohlížeči...';
+            recognition.start();
+        } else {
+            voiceResult.textContent = 'Mikrofon není dostupný. Povolte prosím přístup k mikrofonu.';
+        }
+        return;
+    }
+
+    const mimeType = pickRecordingMimeType();
+    recordedChunks = [];
+    mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+    mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) recordedChunks.push(event.data);
+    };
+    mediaRecorder.onstop = () => {
+        const type = mediaRecorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(recordedChunks, { type });
+        stopRecordingTracks();
+        mediaRecorder = null;
+        isListening = false;
+        voiceButton.classList.remove('active');
+        if (blob.size === 0) {
+            voiceResult.textContent = 'Nahrávka je prázdná, zkuste to prosím znovu.';
+            loadingIndicator.style.display = 'none';
+            return;
+        }
+        sendAudioToServer(blob, type);
+    };
+    mediaRecorder.start();
+    isListening = true;
+    voiceButton.classList.add('active');
+    loadingIndicator.style.display = 'inline-block';
+    voiceResult.textContent = 'Nahrávám... mluvte a pak klikněte znovu pro odeslání.';
+    recordingTimer = setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+    }, MAX_RECORDING_MS);
+}
+
+function fallbackToBrowserRecognition(message) {
+    if (!recognition) return false;
+    voiceResult.textContent = `${message} Zkouším rozpoznávání v prohlížeči – mluvte znovu...`;
+    try {
+        recognition.start();
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+function sendAudioToServer(blob, mimeType) {
+    loadingIndicator.style.display = 'inline-block';
+    voiceResult.textContent = 'Přepisuji nahrávku přes Groq Whisper...';
+
+    const formData = new FormData();
+    formData.append('audio', blob, `hlasovy-prikaz.${extensionForMimeType(mimeType)}`);
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+
+    fetch('/voice-transcribe', {
+        method: 'POST',
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {})
+        },
+        body: formData
+    })
+    .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!data.success && ['groq_not_configured', 'rate_limited', 'groq_unavailable'].includes(data.code)) {
+            if (fallbackToBrowserRecognition(data.error || 'Groq Whisper není dostupný.')) return null;
+        }
+        return data;
+    })
+    .then((data) => {
+        if (!data) return;
+        if (data.success && data.dry_run) {
+            displayVoicePreview(data);
+        } else if (data.success) {
+            displaySuccessResult(data);
+            handleVoiceAction(data);
+        } else {
+            displayErrorResult(data);
+        }
+    })
+    .catch((error) => {
+        console.error('Chyba při odesílání nahrávky:', error);
+        if (!fallbackToBrowserRecognition('Nepodařilo se odeslat nahrávku na server.')) {
+            voiceResult.textContent = 'Nepodařilo se odeslat nahrávku na server.';
+        }
+    })
+    .finally(() => {
+        if (!isListening) loadingIndicator.style.display = 'none';
+    });
 }
 
 // Funkce pro spuštění/nastavení hlasového vstupu
 voiceButton.addEventListener('click', () => {
-    if (!isListening) {
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+    } else if (isListening && recognition) {
+        recognition.stop();
+    } else if (canRecordAudio()) {
+        startGroqRecording();
+    } else if (recognition) {
         recognition.start();
     } else {
-        recognition.stop();
+        voiceResult.textContent = 'Hlasové ovládání není v tomto prohlížeči podporováno.';
     }
 });
 
@@ -91,12 +222,7 @@ function sendVoiceCommandToServer(text) {
         },
         body: JSON.stringify({ command: text, dry_run: true })
     })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error('Síťová chyba');
-        }
-        return response.json();
-    })
+    .then(response => response.json())
     .then(data => {
         if (data.success) {
             if (data.dry_run) {
@@ -150,6 +276,7 @@ function displayVoicePreview(data) {
     voiceResult.innerHTML = `
         <div class="voice-result-success">
             <p>Rozpoznáno: <strong>${escapeHtml(summary)}</strong></p>
+            ${data.transcript || data.original_text ? `<p class="small text-muted">Přepis: „${escapeHtml(data.transcript || data.original_text)}“</p>` : ''}
             <p class="small text-muted">Zápis se provede až po potvrzení.</p>
             <button type="button" id="voice-confirm" class="btn-modern btn-success btn-sm">Potvrdit a zapsat</button>
             <button type="button" id="voice-cancel" class="btn-modern btn-outline-secondary btn-sm">Zrušit</button>
@@ -331,8 +458,8 @@ document.addEventListener('keydown', (event) => {
     // Ctrl + Shift + H pro spuštění hlasového vstupu (Ctrl+Shift+V koliduje s "vložit jako čistý text")
     if (event.ctrlKey && event.shiftKey && event.key === 'H') {
         event.preventDefault(); // Zabráníme výchozí akci prohlížeče pro tuto kombinaci
-        if (!isListening && recognition) { // Zkontrolujeme, zda recognition existuje
-            recognition.start();
+        if (!isListening) {
+            voiceButton.click();
         }
     }
 });

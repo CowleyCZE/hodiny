@@ -1,6 +1,6 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-03 (body 1–66 hotovo – včetně sekce 🚀 Nová vylepšení 58–66: úprava/mazání zápisů, potvrzení přepisu, hromadný zápis týdne, dynamické předvolby, dashboard bez reloadu, hlasový dry-run, undo, export od–do s denním přehledem, odkazy z výstrah; 146 testů, flake8 čistý)
+Poslední aktualizace: 2026-12-26 (body 1–67 hotovo – bod 67: Groq Whisper přepis hlasových příkazů s fallbackem na Web Speech API; 157 testů + 1 skipped, flake8 čistý)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
@@ -697,3 +697,10 @@ Flask aplikace pro evidenci pracovní doby do Excelu je provozně funkční: vš
 
 
     Poznámka po dokončení: `find_data_issues` již vrací `date` + `message` – dashboard karta „Vyžaduje pozornost“ nyní uvádí až 3 problémy jako odkazy na předvyplněný formulář (`/zaznam?next_date=...`); JS refresh kartu s odkazy i aktualizuje.
+67. - [x] Groq Whisper – přepis skutečného audia hlasových příkazů
+    Soubor/funkce: services/groq_whisper_service.py, blueprints/main.py (`POST /voice-transcribe`), static/js/voice-handler.js
+    Přínos: Hlasové ovládání funguje i bez Web Speech API (Firefox/Safari) a s kvalitnějším českým přepisem; zápis dál až po potvrzení dry-run náhledu.
+    Princip: MediaRecorder (max. 60 s) → multipart na server → Groq `whisper-large-v3-turbo` (jazyk cs, prompt pro časy) jen přes stdlib urllib, klíč výhradně z env `GROQ_API_KEY`; bez klíče / při 429 / výpadku frontend padá zpět na rozpoznávání v prohlížeči. Nahrávka se neukládá, klíč se neloguje.
+    Ověření: 11 nových testů (test_groq_whisper.py + routy v test_main_routes.py, mockovaný Groq endpoint – živé API bez klíče uživatele neověřeno), plná sada 157 passed + 1 skipped, flake8 čistý, smoke `/` + `/api/v1/health` = 200 200. Free limity ověřeny 2026-12-26 v oficiální dokumentaci Groqu: 10/min, 100/den, 1 800 audio s/hod, 7 200 audio s/den, max. 25 MB/soubor.
+
+    Poznámka po dokončení (2026-12-26): Implementováno a doručeno jedním commitem do main. Zbývá na uživateli: účet/klíč na console.groq.com, `GROQ_API_KEY` jen do lokálního .env / prostředí PythonAnywhere, ověřit limity organizace v konzoli a jeden živý test příkazu „zapiš práci dnes od 7 do 16“.

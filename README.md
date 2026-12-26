@@ -60,7 +60,7 @@ Podrobnosti: [AUTORITATIVNI_SABLONA_HODINY_CAP.md](AUTORITATIVNI_SABLONA_HODINY_
 - GET+POST `/settings` – pracovní doba, zaměstnanci, možnosti záloh (B6/D6), projektové údaje
 - GET `/nastaveni` – technická konfigurace mapování buněk
 - GET `/backups`, GET `/audit`, GET `/issues` – zálohy, auditní historie, centrum kontrol
-- POST `/send_email`, POST `/voice-command`, POST `/api/quick_time_entry`, POST `/upload`, POST `/upload/confirm`
+- POST `/send_email`, POST `/voice-command`, POST `/voice-transcribe`, POST `/api/quick_time_entry`, POST `/upload`, POST `/upload/confirm`
 - REST API: `/api/v1/health`, `/api/v1/employees`, `/api/v1/time-entry`, `/api/v1/turnus`, `/api/v1/statistics/monthly`, `/api/v1/issues`, `/api/v1/sync/status`, `/api/v1/excel/status`
 - Přihlášení (volitelné): `/auth/setup`, `/auth/login`, `/auth/users`
 
@@ -72,7 +72,28 @@ Endpoint POST `/voice-command` očekává JSON:
 { "command": "zapiš práci dnes od 7 do 16 oběd 0.5" }
 ```
 
-Detekuje: action (record_time / get_stats / record_free_day), datum („dnes“, „včera“, „zítra“, formáty data), časy („od 7 do 17“, „7:00–17:00“, slovně), pauzu („oběd 0.5“, 0–4 h) a statistiky (week|month|year + jméno). Používá se textový vstup; `utils/voice_processor.py` obsahuje skeleton pro externí API (GEMINI_* proměnné).
+Detekuje: action (record_time / get_stats / record_free_day), datum („dnes“, „včera“, „zítra“, formáty data), časy („od 7 do 17“, „7:00–17:00“, slovně), pauzu („oběd 0.5“, 0–4 h) a statistiky (week|month|year + jméno).
+
+### Groq Whisper (skutečné audio)
+
+Tlačítko „Hlasové ovládání“ nahrává zvuk v prohlížeči (MediaRecorder, max. 60 s) a posílá ho na
+POST `/voice-transcribe` (multipart, pole `audio`). Server nahrávku nikam neukládá – přepíše ji přes
+[Groq Whisper](https://console.groq.com/docs/speech-to-text) (výchozí model `whisper-large-v3-turbo`,
+jazyk `cs`) a přepis zpracuje stejně jako textový příkaz, vždy jako náhled (dry-run) k potvrzení.
+Bez nastaveného `GROQ_API_KEY`, při vyčerpání limitu (HTTP 429) nebo výpadku Groqu se frontend
+automaticky vrátí k rozpoznávání v prohlížeči (Web Speech API).
+
+Nastavení: vytvořte účet a API klíč na https://console.groq.com a vložte klíč jen do lokálního
+`.env` / prostředí hostingu jako `GROQ_API_KEY` (nikdy do gitu). Volitelně
+`GROQ_WHISPER_MODEL` (`whisper-large-v3-turbo` nebo `whisper-large-v3`), `GROQ_WHISPER_LANGUAGE`,
+`GROQ_WHISPER_TIMEOUT`, `GROQ_WHISPER_MAX_BYTES` (výchozí 10 MB, strop 25 MB).
+
+Limity ověřené v oficiální dokumentaci 26. 12. 2026
+([rate limits](https://console.groq.com/docs/rate-limits)): free tarif Whisperu má
+10 požadavků/min, 100 požadavků/den, 1 800 audio sekund/hod a 7 200 audio sekund/den
+(2 hodiny denně) na organizaci a max. 25 MB na soubor; přesné limity organizace ukazuje
+konzole Groqu (Settings → Limits). Pro hlasové příkazy evidence to bohatě stačí.
+Nahrávka odchází ke Groqu k přepisu – neříkejte do ní citlivé údaje nad rámec příkazu.
 
 ## MCP server (AI integrace)
 
@@ -148,7 +169,8 @@ Adresáře `data/`, `excel/` a `logs/` se vytvoří automaticky. Šablona `excel
 - `HODINY_DATA_PATH`, `HODINY_EXCEL_PATH`, `HODINY_SETTINGS_PATH`, `HODINY_DATABASE_PATH` – cesty k datům
 - `HODINY_AUTH_REQUIRED=1` – vynutí přihlášení (bez ní zůstává aplikace kompatibilní s anonymním používáním)
 - `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `RECIPIENT_EMAIL` – e-mail odesílání
-- `GEMINI_API_KEY`, `GEMINI_API_URL`, `GEMINI_REQUEST_TIMEOUT`, `GEMINI_MAX_RETRIES`, `GEMINI_CACHE_TTL` – externí API pro hlasové příkazy (volitelné)
+- `GROQ_API_KEY` – klíč Groq Whisper pro přepis hlasových příkazů (volitelné, bez něj běží rozpoznávání v prohlížeči)
+- `GROQ_WHISPER_MODEL`, `GROQ_WHISPER_LANGUAGE`, `GROQ_WHISPER_TIMEOUT`, `GROQ_WHISPER_MAX_BYTES` – nastavení přepisu (volitelné)
 - `RATE_LIMIT_REQUESTS`, `RATE_LIMIT_WINDOW` – rate limit hlasového API
 
 Tajné hodnoty nikdy neukládejte do repozitáře; nastavujte je přes prostředí (.env / CI / hosting).
@@ -191,7 +213,7 @@ Tajné hodnoty nikdy neukládejte do repozitáře; nastavujte je přes prostřed
 - Do šablony `Hodiny_Cap_vzor.xlsx` se nezapisuje (je zdrojem pro kopie); upravte ji jen záměrně a verzovaně
 - Názvy možností záloh se čtou z buněk B6/D6 listu „ZÁLOHY“; staré „Option 3/4“ jsou zrušené a zápis je odmítne
 - Vzorce v souborech (`P8`, `F8`, `G8`) – aplikace je zapisuje neporušené; neukládejte soubory nástroji, které vzorce nahradí hodnotami
-- Hlasové příkazy: základ je textový; pro audio/LLM doplňte reálné API a bezpečné zacházení s klíči
+- Hlasové příkazy: audio přepisuje Groq Whisper (s `GROQ_API_KEY`), jinak rozpoznávání v prohlížeči; zápis vždy až po potvrzení náhledu
 - SMTP: Gmail vyžaduje heslo pro aplikace (App Passwords)
 
 ## Licence a autorství

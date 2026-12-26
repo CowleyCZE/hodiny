@@ -18,6 +18,7 @@ from services.main_service import (
 )
 from services.phase2_services import write_audit
 from services.settings_service import save_app_settings
+from services.groq_whisper_service import GroqWhisperError, GroqWhisperNotConfigured, max_audio_bytes, transcribe_audio
 from services.voice_service import process_voice_command
 from services.sync_service import sync_status
 from services.turnus_file_service import NO_TURNUS_MESSAGE, resolve_edit_filename
@@ -395,3 +396,75 @@ def voice_command():
     except Exception as exc:
         logger.error("Chyba při zpracování hlasového příkazu: %s", exc, exc_info=True)
         return jsonify({"success": False, "error": "Interní chyba při zpracování hlasového příkazu"}), 500
+
+
+@main_bp.route("/voice-transcribe", methods=["POST"])
+def voice_transcribe():
+    """Přepíše nahrané audio přes Groq Whisper a vrátí náhled příkazu (dry-run).
+
+    Nahrávka se nikam neukládá; odešle se jen Groqu k přepisu. Zápis do
+    evidence proběhne až po potvrzení náhledu přes /api/quick_time_entry,
+    stejně jako u textového hlasového příkazu.
+    """
+    audio = request.files.get("audio")
+    if audio is None or not audio.filename:
+        return jsonify({"success": False, "error": "Chybí nahrávka (pole audio).", "code": "missing_audio"}), 400
+
+    limit = max_audio_bytes()
+    audio_bytes = audio.read(limit + 1)
+    if len(audio_bytes) > limit:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": f"Nahrávka je příliš velká (max. {limit // (1024 * 1024)} MB).",
+                    "code": "audio_too_large",
+                }
+            ),
+            413,
+        )
+
+    try:
+        transcription = transcribe_audio(audio_bytes, audio.filename, audio.mimetype)
+    except GroqWhisperNotConfigured:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Groq Whisper není nastavený (chybí GROQ_API_KEY).",
+                    "code": "groq_not_configured",
+                }
+            ),
+            503,
+        )
+    except GroqWhisperError as exc:
+        payload = {"success": False, "error": str(exc), "code": exc.code}
+        if exc.retry_after is not None:
+            payload["retry_after"] = exc.retry_after
+        return jsonify(payload), exc.status_code
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc), "code": "invalid_audio"}), 400
+    except Exception as exc:  # pragma: no cover - pojistka proti pádu routy
+        logger.error("Chyba při přepisu hlasového příkazu: %s", exc, exc_info=True)
+        return jsonify({"success": False, "error": "Interní chyba při přepisu nahrávky", "code": "internal"}), 500
+
+    transcript = transcription["text"]
+    try:
+        payload, status_code = process_voice_command(
+            transcript,
+            g.employee_manager,
+            g.excel_manager,
+            g.hodiny2025_manager,
+            save_time_entry,
+            dry_run=True,
+        )
+    except ValueError as exc:
+        payload, status_code = {"success": False, "error": str(exc)}, 400
+    payload["transcript"] = transcript
+    payload["original_text"] = transcript
+    payload["transcription"] = {
+        "provider": transcription["provider"],
+        "model": transcription["model"],
+        "language": transcription["language"],
+    }
+    return jsonify(payload), status_code

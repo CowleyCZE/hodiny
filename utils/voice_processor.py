@@ -130,13 +130,19 @@ class VoiceProcessor:
             entities.update({"is_free_day": True, "start_time": "00:00", "end_time": "00:00", "lunch_duration": 0.0})
         elif action == "record_time":
             entities.update(self._extract_time(text))
-            entities["lunch_duration"] = self._extract_lunch(text) or self.default_lunch_duration
+            lunch = self._extract_lunch(text)
+            entities["lunch_duration"] = lunch if lunch is not None else self.default_lunch_duration
         elif action == "get_stats":
             entities["employee"] = self._extract_employee(text)
             entities["time_period"] = self._extract_time_period(text)
 
         if not entities["date"] and action in ["record_time", "record_free_day"]:
-            entities["date"] = datetime.now().strftime("%Y-%m-%d")
+            if self._has_explicit_invalid_date(text):
+                # Zadané, ale neexistující datum (např. 31.2.2026) se nesmí
+                # tiše nahradit dnešním – příkaz se zamítne ve validaci.
+                entities["date_invalid"] = True
+            else:
+                entities["date"] = datetime.now().strftime("%Y-%m-%d")
 
         return entities
 
@@ -240,7 +246,22 @@ class VoiceProcessor:
         date_str_match = re.search(r"\b(\d{1,2}[./]\d{1,2}[./]\d{4})\b", text)
         if date_str_match:
             return self._normalize_date(date_str_match.group(1))
+
+        iso_match = re.search(r"\b(\d{4}-\d{1,2}-\d{1,2})\b", text)
+        if iso_match:
+            try:
+                return datetime.strptime(iso_match.group(1), "%Y-%m-%d").strftime("%Y-%m-%d")
+            except ValueError:
+                return None
         return None
+
+    def _has_explicit_invalid_date(self, text):
+        """True, pokud text obsahuje explicitní datum, které neexistuje."""
+        for pattern in (r"\b\d{1,2}[./]\d{1,2}[./]\d{4}\b", r"\b\d{4}-\d{1,2}-\d{1,2}\b"):
+            match = re.search(pattern, text)
+            if match:
+                return self._extract_date(match.group(0)) is None
+        return False
 
     def _extract_employee(self, text):
         employee_names = [emp["name"] for emp in self._load_employees()]
@@ -268,8 +289,18 @@ class VoiceProcessor:
     def _validate_data(self, data):
         if not data.get("action"):
             return False, ["Neznámá akce"]
-        if data["action"] == "record_time" and not (data.get("start_time") and data.get("end_time")):
-            return False, ["Chybí čas začátku nebo konce"]
+        if data.get("date_invalid"):
+            return False, ["Neplatné datum – zadaný den neexistuje"]
+        if data["action"] == "record_time":
+            if not (data.get("start_time") and data.get("end_time")):
+                return False, ["Chybí čas začátku nebo konce"]
+            start = datetime.strptime(data["start_time"], "%H:%M")
+            end = datetime.strptime(data["end_time"], "%H:%M")
+            if end <= start:
+                return False, ["Čas odchodu musí být později než čas příchodu"]
+            lunch = data.get("lunch_duration") or 0
+            if lunch >= (end - start).total_seconds() / 3600:
+                return False, ["Přestávka nesmí být delší než pracovní doba"]
         return True, []
 
     def process_command(self, text=None, audio_file_path=None):

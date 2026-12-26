@@ -235,3 +235,98 @@ def test_voice_transcribe_requires_audio(main_client):
 
     assert response.status_code == 400
     assert response.get_json()["code"] == "missing_audio"
+
+
+# --- Audit HOD-02: záložní řešení při výpadku Groq (signály pro fallback
+# na Web Speech API ve frontendu) a hraniční vstupy routy /voice-transcribe.
+
+
+def _post_audio(client, payload=b"fake-audio", filename="hlasovy-prikaz.webm"):
+    import io
+
+    return client.post(
+        "/voice-transcribe",
+        data={"audio": (io.BytesIO(payload), filename)},
+        content_type="multipart/form-data",
+    )
+
+
+def test_voice_transcribe_groq_rate_limit_je_429_s_retry_after(main_client, monkeypatch):
+    import blueprints.main as main_blueprint
+    from services.groq_whisper_service import GroqWhisperError
+
+    def rate_limited(audio, filename, mimetype):
+        raise GroqWhisperError(
+            "Groq Whisper je dočasně vyčerpaný (limit free tarifu).",
+            status_code=429,
+            retry_after=42,
+            code="rate_limited",
+        )
+
+    monkeypatch.setattr(main_blueprint, "transcribe_audio", rate_limited)
+    response = _post_audio(main_client)
+
+    assert response.status_code == 429
+    data = response.get_json()
+    assert data["success"] is False
+    assert data["code"] == "rate_limited"
+    assert data["retry_after"] == 42
+
+
+def test_voice_transcribe_vypadek_groqu_je_502_pro_fallback(main_client, monkeypatch):
+    import blueprints.main as main_blueprint
+    from services.groq_whisper_service import GroqWhisperError
+
+    def unavailable(audio, filename, mimetype):
+        raise GroqWhisperError("Groq Whisper je momentálně nedostupný.", status_code=502)
+
+    monkeypatch.setattr(main_blueprint, "transcribe_audio", unavailable)
+    response = _post_audio(main_client)
+
+    assert response.status_code == 502
+    assert response.get_json()["code"] == "groq_unavailable"
+
+
+def test_voice_transcribe_nepodporovany_format_je_400(main_client, monkeypatch):
+    import blueprints.main as main_blueprint
+
+    def invalid(audio, filename, mimetype):
+        raise ValueError("Nepodporovaný formát nahrávky.")
+
+    monkeypatch.setattr(main_blueprint, "transcribe_audio", invalid)
+    response = _post_audio(main_client, filename="prikaz.txt")
+
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "invalid_audio"
+
+
+def test_voice_transcribe_prilis_velka_nahravka_je_413(main_client, monkeypatch):
+    import blueprints.main as main_blueprint
+
+    monkeypatch.setattr(main_blueprint, "max_audio_bytes", lambda: 4)
+    response = _post_audio(main_client, payload=b"x" * 10)
+
+    assert response.status_code == 413
+    assert response.get_json()["code"] == "audio_too_large"
+
+
+def test_voice_transcribe_nerozpoznany_prikaz_vraci_prepis_a_400(main_client, monkeypatch):
+    import blueprints.main as main_blueprint
+
+    monkeypatch.setattr(
+        main_blueprint,
+        "transcribe_audio",
+        lambda audio, filename, mimetype: {
+            "text": "něco úplně jiného",
+            "model": "whisper-large-v3-turbo",
+            "language": "cs",
+            "provider": "groq_whisper",
+        },
+    )
+    response = _post_audio(main_client)
+
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data["success"] is False
+    assert data["transcript"] == "něco úplně jiného"
+    assert "operation_result" not in data

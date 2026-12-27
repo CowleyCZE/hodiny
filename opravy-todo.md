@@ -1,13 +1,19 @@
 # Opravy a vylepšení – Hodiny (evidence pracovní doby)
 
-Poslední aktualizace: 2026-12-26 (body 1–67 hotovo a přesunuty do archivu; žádné otevřené položky)
+Poslední aktualizace: 2026-12-27 (body 1–67 hotovo a přesunuty do archivu; žádné otevřené položky; ověřeno 2026-12-27)
 Legenda: [] nehotovo | [~] rozpracováno | [x] hotovo
 Priority: P1 kritické | P2 důležité | P3 vylepšení
 
 ## Stav
 
-- Otevřené položky: **žádné** (k 2026-12-26).
+- Otevřené položky: **žádné** (k 2026-12-27).
 - Hotové body 1–67 včetně původního souhrnu a poznámek po dokončení jsou archivované v [opravy-archiv.md](opravy-archiv.md).
+
+| Priorita | Otevřené položky |
+| --- | ---: |
+| P1 | 0 |
+| P2 | 0 |
+| P3 | 0 |
 
 ## Otevřené položky
 

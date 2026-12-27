@@ -29,6 +29,8 @@ python tools/restore_drill.py            # cvičné obnovení zálohy (vzorová 
   necommituj, nekopíruj do testů ani neposílej ven. Pro testy a cvičení
   používej výhradně anonymizovanou šablonu z
   `tools/generate_test_template.py` (smyšlení zaměstnanci).
+  Vygenerovaná `excel/Hodiny_Cap_test_vzor.xlsx` je gitignorovaná a
+  necommituje se; testy si šablonu generují samy do tmp adresáře.
 - Layout buněk (list `Týden`, `ZÁLOHY`, datum v řádku 80, zaměstnanci od
   řádku 8) popisuje `AUTORITATIVNI_SABLONA_HODINY_CAP.md`; strojové
   mapování je v `config.json`. Layout neměň bez aktualizace obou.

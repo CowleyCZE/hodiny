@@ -3,9 +3,11 @@
 Běží jen nad smyšlenými daty v tmp_path; produkční Excel ani zálohy se
 nedotýkají.
 """
+import re
+
 from openpyxl import load_workbook
 
-from tools.generate_test_template import FICTIONAL_EMPLOYEES, build_test_workbook
+from tools.generate_test_template import FICTIONAL_EMPLOYEES, build_test_workbook, main
 from tools.restore_drill import read_sample, run_drill
 
 
@@ -27,6 +29,57 @@ def test_sablona_obsahuje_jen_smyšlene_zamestnance(tmp_path):
         advances = wb["ZÁLOHY"]
         assert advances["A8"].value == FICTIONAL_EMPLOYEES[0]
         assert advances["F8"].value == "=B8+D8"
+    finally:
+        wb.close()
+
+
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+# Telefon: aspoň 9 číslic (volitelně s předvolbou a mezerami/pomlčkami).
+PHONE_RE = re.compile(r"(?:\+\d{1,3}[\s-]?)?(?:\d[\s-]?){8,}\d")
+
+
+def test_sablona_bez_osobnich_udaju_ve_vsech_bunkach(tmp_path):
+    """Sken všech textových buněk obou listů (pojistka HOD-03).
+
+    Kdyby někdo do generátoru vložil skutečné jméno, e-mail nebo telefon,
+    test spadne, i když to bude mimo řádky 8–10.
+    """
+    path = tmp_path / "test_vzor.xlsx"
+    build_test_workbook().save(path)
+    wb = load_workbook(path)
+    try:
+        for sheet in wb.worksheets:
+            for row in sheet.iter_rows():
+                for cell in row:
+                    value = cell.value
+                    if not isinstance(value, str):
+                        continue
+                    assert not EMAIL_RE.search(value), (
+                        f"{sheet.title}!{cell.coordinate}: e-mail v šabloně: {value!r}")
+                    assert not PHONE_RE.search(value), (
+                        f"{sheet.title}!{cell.coordinate}: telefon v šabloně: {value!r}")
+                    if "Zaměstnanec" in value:
+                        assert value in FICTIONAL_EMPLOYEES, (
+                            f"{sheet.title}!{cell.coordinate}: jméno mimo "
+                            f"smyšlený seznam: {value!r}")
+        # Jména zaměstnanců v obou listech jsou výhradně smyšlená.
+        for sheet_name in ("Týden", "ZÁLOHY"):
+            sheet = wb[sheet_name]
+            names = [sheet[f"A{row}"].value for row in range(8, 30)
+                     if isinstance(sheet[f"A{row}"].value, str)]
+            assert names == FICTIONAL_EMPLOYEES
+    finally:
+        wb.close()
+
+
+def test_cli_generatoru_zapise_sablonu(tmp_path):
+    path = tmp_path / "vygenerovana.xlsx"
+    assert main([str(path)]) == 0
+    assert path.exists()
+    wb = load_workbook(path)
+    try:
+        assert wb["Týden"]["A8"].value == FICTIONAL_EMPLOYEES[0]
+        assert wb["ZÁLOHY"]["A8"].value == FICTIONAL_EMPLOYEES[0]
     finally:
         wb.close()
 

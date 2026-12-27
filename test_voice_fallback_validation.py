@@ -68,6 +68,40 @@ def test_neplatne_explicitni_datum_nespadne_na_dnesek(processor, text):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "text",
+    [
+        "zapiš práci dnes 31.2.2026 od 7 do 16",
+        "zapiš práci včera 2026-02-29 od 7 do 16",
+        "zapiš práci zítra 31.4.2026 od 7 do 16",
+        "dnes 31.2.2026 volno",
+        "včera 29.2.2025 volno",
+    ],
+)
+def test_neplatne_explicitni_datum_se_neskryje_za_relativni_slovo(processor, text):
+    """Relativní slovo nesmí přebít neplatné explicitní datum."""
+    result = processor.process_command(text=text)
+    assert result["success"] is False
+    assert any("datum" in error.lower() for error in result["errors"])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("zapiš práci dnes 12.3.2026 od 7 do 16", "2026-03-12"),
+        ("zapiš práci včera 12.3.2026 od 7 do 16", "2026-03-12"),
+        ("zapiš práci zítra 2026-03-12 od 7 do 16", "2026-03-12"),
+        ("dnes 12.3.2026 volno", "2026-03-12"),
+    ],
+)
+def test_platne_explicitni_datum_ma_prednost_pred_relativnim_slovem(processor, text, expected):
+    result = processor.process_command(text=text)
+    assert result["success"] is True
+    assert result["date"] == expected
+
+
+@pytest.mark.unit
 def test_vcera_a_zitra_pres_hranici_roku(processor, monkeypatch):
     class FrozenDatetime(datetime):
         @classmethod

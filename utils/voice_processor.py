@@ -136,13 +136,14 @@ class VoiceProcessor:
             entities["employee"] = self._extract_employee(text)
             entities["time_period"] = self._extract_time_period(text)
 
-        if not entities["date"] and action in ["record_time", "record_free_day"]:
-            if self._has_explicit_invalid_date(text):
-                # Zadané, ale neexistující datum (např. 31.2.2026) se nesmí
-                # tiše nahradit dnešním – příkaz se zamítne ve validaci.
-                entities["date_invalid"] = True
-            else:
-                entities["date"] = datetime.now().strftime("%Y-%m-%d")
+        if self._has_explicit_invalid_date(text):
+            # Zadané, ale neexistující datum (např. 31.2.2026) se nesmí
+            # tiše nahradit dnešním ani skrýt za „dnes/včera/zítra" –
+            # příkaz se vždy zamítne ve validaci.
+            entities["date"] = None
+            entities["date_invalid"] = True
+        elif not entities["date"] and action in ["record_time", "record_free_day"]:
+            entities["date"] = datetime.now().strftime("%Y-%m-%d")
 
         return entities
 
@@ -234,15 +235,9 @@ class VoiceProcessor:
         return None
 
     def _extract_date(self, text):
-        date_patterns = {
-            r"\bdnes\b": lambda: datetime.now(),
-            r"\bvčera\b": lambda: datetime.now() - timedelta(days=1),
-            r"\bzítra\b": lambda: datetime.now() + timedelta(days=1),
-        }
-        for pattern, func in date_patterns.items():
-            if re.search(pattern, text):
-                return func().strftime("%Y-%m-%d")
-
+        # Explicitní datum má přednost před relativním slovem: „dnes
+        # 12.3.2026" znamená 12. 3. 2026 a „dnes 31.2.2026" je neplatné
+        # datum, ne dnešek.
         date_str_match = re.search(r"\b(\d{1,2}[./]\d{1,2}[./]\d{4})\b", text)
         if date_str_match:
             return self._normalize_date(date_str_match.group(1))
@@ -253,6 +248,15 @@ class VoiceProcessor:
                 return datetime.strptime(iso_match.group(1), "%Y-%m-%d").strftime("%Y-%m-%d")
             except ValueError:
                 return None
+
+        date_patterns = {
+            r"\bdnes\b": lambda: datetime.now(),
+            r"\bvčera\b": lambda: datetime.now() - timedelta(days=1),
+            r"\bzítra\b": lambda: datetime.now() + timedelta(days=1),
+        }
+        for pattern, func in date_patterns.items():
+            if re.search(pattern, text):
+                return func().strftime("%Y-%m-%d")
         return None
 
     def _has_explicit_invalid_date(self, text):
